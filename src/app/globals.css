@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+:root { color-scheme: light; }
+body { @apply bg-slate-50 text-slate-900 antialiased; }
+:focus-visible { outline: 3px solid #4f46e5; outline-offset: 2px; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 shadow-xs hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn-primary { @apply border-indigo-700 bg-indigo-700 text-white hover:bg-indigo-800; }
+  .btn-danger { @apply border-red-700 bg-red-700 text-white hover:bg-red-800; }
+  .btn-sm { @apply px-2 py-1 text-xs; }
+  .input { @apply w-full rounded-md border border-slate-400 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-500; }
+  .card { @apply rounded-lg border border-slate-200 bg-white p-4 shadow-xs; }
+  .link { @apply font-medium text-indigo-700 underline-offset-2 hover:underline; }
+  .table { @apply w-full border-collapse text-left text-sm; }
+  .table th { @apply border-b border-slate-300 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600; }
+  .table td { @apply border-b border-slate-100 px-3 py-2 align-top; }
+  dialog.modal { @apply m-auto w-[min(34rem,94vw)] rounded-xl border border-slate-200 p-0 shadow-2xl backdrop:bg-slate-900/50; }
+}

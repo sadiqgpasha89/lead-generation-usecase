@@ -1,0 +1,32 @@
+import { and, eq } from "drizzle-orm";
+import { campaigns } from "@/db/schema";
+import { withTenant } from "@/db/tenant";
+import { safeEqual } from "@/lib/crypto";
+import { env } from "@/lib/env";
+import { AppError } from "@/lib/errors";
+import { errorResponse, json, newRequestId } from "@/lib/http";
+import { allOrganizationIds, runMaintenance } from "@/modules/admin/service";
+import { processCampaign } from "@/modules/outreach/service";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/** Safety net: expires signals, applies retention, reconciles deliveries and dispatches overdue messages. */
+export async function GET(request: Request) {
+  const requestId = newRequestId();
+  try {
+    const secret = env().CRON_SECRET;
+    if (!secret || !safeEqual(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) throw new AppError("UNAUTHENTICATED", "Not authorised.");
+    const summary = [];
+    for (const org of await allOrganizationIds()) {
+      const result = await runMaintenance(org);
+      const active = await withTenant(org, (tx) => tx.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.organizationId, org), eq(campaigns.status, "active"))));
+      let sent = 0;
+      for (const c of active) sent += (await processCampaign(org, c.id)).sent;
+      summary.push({ ...result, sent });
+    }
+    return json({ data: summary, meta: { requestId } }, 200, requestId);
+  } catch (error) {
+    return errorResponse(error, requestId);
+  }
+}

@@ -1,0 +1,75 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { api } from "./client";
+
+export function LoginForm({ demoAccounts }: { demoAccounts: [string, string][] }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/auth/sign-in/email", { email, password: new FormData(e.currentTarget).get("password") });
+      window.location.assign("/app/overview");
+    } catch (err) {
+      const message = (err as { message?: string }).message;
+      setError(message?.includes("Too many") ? message : "Email or password is incorrect.");
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} method="post" className="space-y-3">
+      <label className="block text-sm font-medium">Email<input className="input mt-1" type="email" name="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <label className="block text-sm font-medium">Password<input className="input mt-1" type="password" name="password" required autoComplete="current-password" /></label>
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+      {demoAccounts.length > 0 && (
+        <div className="border-t border-slate-200 pt-3">
+          <p className="mb-2 text-xs text-slate-600">Demo accounts (fills the email; the password is in your local <code>.env.local</code>)</p>
+          <div className="flex flex-wrap gap-1.5">{demoAccounts.map(([address, label]) => <button key={address} type="button" className="btn btn-sm" onClick={() => setEmail(address)}>{label}</button>)}</div>
+        </div>
+      )}
+    </form>
+  );
+}
+
+export function AcceptInviteForm({ token, email }: { token: string; email: string }) {
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    try {
+      await api("/api/invitations/accept", { token, name: data.get("name"), password: data.get("password") });
+      setDone(true);
+    } catch (err) {
+      const x = err as { message: string; details?: string[] };
+      setError([x.message, ...(x.details ?? [])].join(" "));
+    }
+  }
+  if (done) return <p role="status">Invitation accepted. <a className="link" href="/login">Sign in</a>.</p>;
+  return (
+    <form onSubmit={submit} method="post" className="space-y-3">
+      <p className="text-sm">Account: <strong>{email}</strong>. If you already have a password, it stays unchanged.</p>
+      <label className="block text-sm font-medium">Your name<input className="input mt-1" name="name" required minLength={2} /></label>
+      <label className="block text-sm font-medium">Password (12+ characters)<input className="input mt-1" name="password" type="password" required minLength={12} autoComplete="new-password" /></label>
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      <button className="btn btn-primary w-full">Join workspace</button>
+    </form>
+  );
+}
+
+export function UnsubscribeForm({ token }: { token: string }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
+  if (state === "done") return <p role="status">You have been unsubscribed. No further messages will be sent to this address.</p>;
+  return (
+    <div className="space-y-3">
+      <p>Stop all future messages from this sender?</p>
+      <button className="btn btn-primary" disabled={state === "busy"} onClick={async () => { setState("busy"); try { await api(`/api/unsubscribe/${encodeURIComponent(token)}`); setState("done"); } catch { setState("error"); } }}>Unsubscribe</button>
+      {state === "error" && <p role="alert" className="text-sm text-red-800">This link is not valid. Reply to the message with &quot;unsubscribe&quot; instead.</p>}
+    </div>
+  );
+}

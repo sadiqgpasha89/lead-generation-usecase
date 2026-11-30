@@ -1,0 +1,171 @@
+import { z } from "zod";
+import { verificationEnum, accountStatusEnum } from "@/db/schema";
+import { isUuid } from "@/db/tenant";
+import { notFound } from "@/lib/errors";
+import { assertSameOrigin, errorResponse, json, newRequestId, readJson } from "@/lib/http";
+import { rateLimit } from "@/lib/rate-limit";
+import * as accounts from "@/modules/accounts/service";
+import * as admin from "@/modules/admin/service";
+import { cancelRun, getRun } from "@/modules/agents/runtime";
+import { analyticsQuery, exportAnalytics } from "@/modules/analytics/service";
+import { resolveSession } from "@/modules/auth/context";
+import * as campaigns from "@/modules/campaigns/service";
+import * as catalogue from "@/modules/catalogue/service";
+import * as contacts from "@/modules/contacts/service";
+import * as content from "@/modules/content/service";
+import { setOutboundPaused } from "@/modules/governance/kill-switch";
+import { authorize, type Ctx } from "@/modules/governance/permissions";
+import { addManualSuppression } from "@/modules/governance/suppression";
+import * as icp from "@/modules/icp/service";
+import { processCampaign, retryMessage } from "@/modules/outreach/service";
+import { simulateInput, simulateProviderEvent } from "@/modules/outreach/simulator";
+import { REPLY_CATEGORIES } from "@/modules/agents/definitions";
+import { reviewReply } from "@/modules/replies/service";
+import * as sales from "@/modules/sales/service";
+import { rescoreAll } from "@/modules/scoring/service";
+import * as signals from "@/modules/signals/service";
+import * as jobs from "@/workflows/jobs";
+import { startOutreach } from "@/workflows/launch";
+
+type Method = "GET" | "POST";
+type Input = { request: Request; params: string[]; query: Record<string, string> };
+type Handler = (ctx: Ctx, input: Input) => Promise<unknown>;
+type Route = { method: Method; pattern: string; status: number; handler: Handler };
+
+const routes: Route[] = [];
+const get = (pattern: string, handler: Handler) => routes.push({ method: "GET", pattern, status: 200, handler });
+const post = (pattern: string, handler: Handler, status = 200) => routes.push({ method: "POST", pattern, status, handler });
+/** POST with a validated JSON body. */
+const body = <T>(pattern: string, schema: z.ZodType<T>, handler: (ctx: Ctx, data: T, params: string[]) => Promise<unknown>, status = 200) =>
+  post(pattern, async (ctx, { request, params }) => handler(ctx, await readJson(request, schema), params), status);
+const csv = (name: string, text: string): Response =>
+  new Response(text, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
+const done = { ok: true };
+const reason = z.object({ reason: z.string().trim().min(3, "Give a reason").max(500) });
+const empty = z.object({});
+
+/* accounts */
+get("accounts", (ctx, { query }) => accounts.listAccounts(ctx, accounts.accountQuery.parse(query)));
+get("accounts/export", async (ctx, { query }) => csv("accounts.csv", await accounts.exportAccounts(ctx, accounts.accountQuery.parse(query))));
+get("accounts/:id", (ctx, { params }) => accounts.getAccount(ctx, params[0]!));
+body("accounts", accounts.accountInput, (ctx, d) => accounts.createAccount(ctx, d), 201);
+body("accounts/import", z.object({ csv: z.string().min(1).max(1_000_000), commit: z.boolean().default(false) }), (ctx, d) => accounts.importAccounts(ctx, d.csv, d.commit));
+body("accounts/:id/status", z.object({ status: z.enum(accountStatusEnum.enumValues), reason: reason.shape.reason }), async (ctx, d, [id]) => (await accounts.setAccountStatus(ctx, id!, d.status, d.reason), done));
+body("accounts/:id/research", empty, (ctx, _d, [id]) => jobs.requestResearch(ctx, id!), 202);
+body("duplicates/:id", z.object({ decision: z.enum(["keep_separate", "same_company"]) }), async (ctx, d, [id]) => (await accounts.resolveDuplicate(ctx, id!, d.decision), done));
+body("scores/recalculate", empty, (ctx) => rescoreAll(ctx));
+
+/* contacts, signals, suppression */
+get("contacts", (ctx, { query }) => contacts.listContacts(ctx, contacts.contactQuery.parse(query)));
+body("contacts", contacts.contactInput, (ctx, d) => contacts.createContact(ctx, d), 201);
+body("contacts/:id/verification", z.object({ status: z.enum(verificationEnum.enumValues), reason: reason.shape.reason }), async (ctx, d, [id]) => (await contacts.setVerification(ctx, id!, d.status, d.reason), done));
+body("contacts/:id/basis", contacts.basisInput, async (ctx, d, [id]) => (await contacts.recordEligibility(ctx, id!, d), done), 201);
+get("contacts/:id/export", (ctx, { params }) => contacts.exportContact(ctx, params[0]!));
+body("contacts/:id/erase", reason, async (ctx, d, [id]) => (await contacts.eraseContact(ctx, id!, d.reason), done));
+body("signals", signals.manualSignalInput, (ctx, d) => signals.addSignal(ctx, d), 201);
+body("signals/:id/review", signals.reviewInput, async (ctx, d, [id]) => (await signals.reviewSignal(ctx, id!, d), done));
+body("suppressions", z.object({ contactId: z.uuid().optional(), email: z.email().optional(), domain: z.string().trim().min(4).max(200).optional(), reason: reason.shape.reason }), async (ctx, d) => (await addManualSuppression(ctx, d), done), 201);
+
+/* catalogue, knowledge, ICP, content */
+body("services", catalogue.serviceInput, (ctx, d) => catalogue.saveService(ctx, d), 201);
+body("services/:id", catalogue.serviceInput, (ctx, d, [id]) => catalogue.saveService(ctx, d, id));
+body("services/:id/approve", empty, async (ctx, _d, [id]) => (await catalogue.approveService(ctx, id!), done));
+body("services/:id/archive", empty, async (ctx, _d, [id]) => (await catalogue.archiveService(ctx, id!), done));
+body("knowledge", catalogue.knowledgeInput, (ctx, d) => catalogue.createKnowledge(ctx, d), 201);
+body("knowledge/:id/approve", empty, async (ctx, _d, [id]) => (await catalogue.approveKnowledge(ctx, id!), done));
+body("icps", icp.icpInput, (ctx, d) => icp.saveIcp(ctx, d), 201);
+body("icps/:id", icp.icpInput, (ctx, d, [id]) => icp.saveIcp(ctx, d, id));
+body("icps/:id/activate", empty, async (ctx, _d, [id]) => (await icp.activateIcp(ctx, id!), done));
+body("icps/:id/discover", empty, (ctx, _d, [id]) => jobs.requestDiscovery(ctx, id!), 202);
+body("content/generate", content.generateInput, (ctx, d) => jobs.requestContent(ctx, d), 202);
+body("content/:id", content.revisionInput, (ctx, d, [id]) => content.saveRevision(ctx, id!, d));
+body("content/:id/approve", z.object({ reason: z.string().trim().max(500).optional() }), async (ctx, d, [id]) => (await content.approveContent(ctx, id!, d.reason), done));
+
+/* campaigns, approvals, outreach, replies */
+body("campaigns", campaigns.campaignInput, (ctx, d) => campaigns.saveCampaign(ctx, d), 201);
+body("campaigns/:id", campaigns.campaignInput, (ctx, d, [id]) => campaigns.saveCampaign(ctx, d, id));
+body("campaigns/:id/submit", empty, (ctx, _d, [id]) => campaigns.submitCampaign(ctx, id!));
+body("campaigns/:id/activate", empty, async (ctx, _d, [id]) => {
+  const result = await campaigns.activateCampaign(ctx, id!);
+  await startOutreach(ctx.organizationId, id!);
+  return result;
+}, 202);
+for (const action of ["pause", "resume", "cancel"] as const) {
+  body(`campaigns/:id/${action}`, reason, async (ctx, d, [id]) => {
+    await campaigns.changeCampaignState(ctx, id!, action, d.reason);
+    if (action === "resume") await startOutreach(ctx.organizationId, id!);
+    return done;
+  });
+}
+body("campaigns/:id/process", empty, async (ctx, _d, [id]) => {
+  authorize(ctx, "campaign:activate");
+  // Runs only messages that are already due, through the same policy gate as the scheduled worker.
+  return processCampaign(ctx.organizationId, id!);
+});
+body("campaigns/:id/recipients", z.object({ contactId: z.uuid(), paused: z.boolean() }), async (ctx, d, [id]) => (await campaigns.setRecipientPaused(ctx, id!, d.contactId, d.paused), done));
+body("approvals/:id/decision", campaigns.decisionInput, async (ctx, d, [id]) => (await campaigns.decideApproval(ctx, id!, d), done));
+body("outreach/:id/retry", empty, async (ctx, _d, [id]) => (await retryMessage(ctx, id!), done));
+body("demo/simulate", simulateInput, async (ctx, d) => {
+  const result = await simulateProviderEvent(ctx, d);
+  if (result.replyId) await jobs.requestClassification(result.organizationId, result.replyId);
+  return result;
+});
+body("replies/:id/review", z.object({ category: z.enum(REPLY_CATEGORIES) }), async (ctx, d, [id]) => {
+  const result = await reviewReply(ctx, id!, d.category);
+  if (result.handoff) await jobs.requestHandoff(ctx, id!);
+  return result;
+});
+
+/* sales */
+body("opportunities/:id/stage", sales.stageInput, async (ctx, d, [id]) => (await sales.changeStage(ctx, id!, d), done));
+body("opportunities/:id/value", sales.valueInput, async (ctx, d, [id]) => (await sales.setValue(ctx, id!, d), done));
+body("meetings", sales.meetingInput, (ctx, d) => sales.createMeeting(ctx, d), 201);
+
+/* operations and administration */
+get("agent-runs/:id", (ctx, { params }) => getRun(ctx, params[0]!));
+body("agent-runs/:id/cancel", empty, async (ctx, _d, [id]) => (await cancelRun(ctx, id!), done), 202);
+body("agent-runs/:id/retry", empty, (ctx, _d, [id]) => jobs.retryRun(ctx, id!), 202);
+body("system/outbound/pause", reason, async (ctx, d) => (await setOutboundPaused(ctx, true, d.reason), done));
+body("system/outbound/resume", reason, async (ctx, d) => (await setOutboundPaused(ctx, false, d.reason), done));
+body("users/invite", admin.inviteInput, (ctx, d) => admin.invite(ctx, d), 201);
+body("users/:id", admin.memberInput, async (ctx, d, [id]) => (await admin.updateMember(ctx, id!, d), done));
+body("settings", admin.settingsInput, async (ctx, d) => (await admin.updateSettings(ctx, d), done));
+body("integrations/:key/test", empty, (ctx, _d, [key]) => admin.testIntegration(ctx, key!));
+body("views", admin.savedViewInput, async (ctx, d) => (await admin.saveView(ctx, d), done), 201);
+get("analytics/export", async (ctx, { query }) => csv("analytics.csv", await exportAnalytics(ctx, analyticsQuery.parse(query))));
+
+/** Literal segments win over parameters; ":id" matches only UUIDs, so malformed ids are simply not found. */
+function match(method: string, segments: string[]): { route: Route; params: string[] } | null {
+  let best: { route: Route; params: string[] } | null = null;
+  for (const route of routes) {
+    if (route.method !== method) continue;
+    const parts = route.pattern.split("/");
+    if (parts.length !== segments.length) continue;
+    const params: string[] = [];
+    const ok = parts.every((p, i) => {
+      const s = segments[i]!;
+      if (p === ":id") return isUuid(s) && params.push(s) > 0;
+      if (p === ":key") return /^[a-z_]+$/.test(s) && params.push(s) > 0;
+      return p === s;
+    });
+    if (ok && (!best || params.length < best.params.length)) best = { route, params };
+  }
+  return best;
+}
+
+export async function handleApi(request: Request, segments: string[]): Promise<Response> {
+  const requestId = newRequestId();
+  try {
+    if (request.method !== "GET") assertSameOrigin(request);
+    const session = await resolveSession(request.headers, requestId);
+    const found = match(request.method, segments);
+    if (!found) throw notFound("Endpoint");
+    await rateLimit(`api:${session.ctx.userId}:${request.method === "GET" ? "read" : "write"}`, request.method === "GET" ? 240 : 90, 60);
+    const query = Object.fromEntries([...new URL(request.url).searchParams].filter(([, v]) => v !== ""));
+    const result = await found.route.handler(session.ctx, { request, params: found.params, query });
+    if (result instanceof Response) return result;
+    return json({ data: result, meta: { requestId } }, found.route.status, requestId);
+  } catch (error) {
+    return errorResponse(error, requestId);
+  }
+}

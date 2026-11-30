@@ -1,0 +1,51 @@
+import Link from "next/link";
+import { Bars, Card, date, Filters, PageHeader, percent, Select, Status, Table, Freshness, human } from "@/components/ui";
+import { country, NewIcp, signalOptions } from "@/components/domain";
+import { flatParams, load, pageSession, type SearchParams } from "@/lib/page";
+import { listServices } from "@/modules/catalogue/service";
+import { can } from "@/modules/governance/permissions";
+import { listSignals, signalQuery } from "@/modules/signals/service";
+
+export const metadata = { title: "Market Intelligence" };
+
+export default async function Market({ searchParams }: { searchParams: SearchParams }) {
+  const { ctx } = await pageSession();
+  const p = await flatParams(searchParams);
+  const services = await load(listServices(ctx));
+  // Pilot scale: aggregate over the most recent source-backed signals.
+  const all = [];
+  for (let page = 1; page <= 8; page++) {
+    const batch = await load(listSignals(ctx, { page, type: signalQuery.shape.type.safeParse(p.type).data }));
+    all.push(...batch.rows);
+    if (!batch.hasMore) break;
+  }
+  const rows = all.filter((r) => !["rejected", "dismissed", "expired"].includes(r.signal.status))
+    .filter((r) => (!p.country || r.countryCode === p.country) && (!p.industry || r.industry === p.industry) && (!p.service || r.signal.relevantServiceIds.includes(p.service)));
+  const tally = (key: (r: (typeof rows)[number]) => string) => Object.entries(rows.reduce<Record<string, number>>((m, r) => { const k = key(r); m[k] = (m[k] ?? 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
+  const uniq = (values: (string | null)[]) => [...new Set(values.filter((x): x is string => Boolean(x)))].sort();
+  return (
+    <>
+      <PageHeader title="Market Intelligence" description="Source-backed account events. A signal is a reason to investigate, not proof of budget or purchase intent.">
+        {can(ctx.role, "icp:write") && <NewIcp services={services.map((s) => [s.id, s.name])} label="Create draft ICP" />}
+      </PageHeader>
+      <Filters action="/app/market-intelligence">
+        <Select name="country" label="Market" value={p.country} options={uniq(all.map((r) => r.countryCode)).map((c) => [c, country(c)])} />
+        <Select name="industry" label="Industry" value={p.industry} options={uniq(all.map((r) => r.industry)).map((i) => [i, i])} />
+        <Select name="service" label="Service" value={p.service} options={services.map((s) => [s.id, s.name])} />
+        <Select name="type" label="Signal type" value={p.type} options={signalOptions} />
+      </Filters>
+      <div className="mb-4 grid gap-4 lg:grid-cols-3">
+        <Card title="By signal type"><Bars caption="Signals by type" items={tally((r) => r.signal.signalType)} /></Card>
+        <Card title="By industry"><Bars caption="Signals by industry" items={tally((r) => r.industry ?? "Unknown")} /></Card>
+        <Card title="By market"><Bars caption="Signals by market" items={tally((r) => country(r.countryCode))} /></Card>
+      </div>
+      <Card title="Account events and hypotheses">
+        <Table caption="Signals" head={["Account", "Signal", "Hypothesis (not verified)", "Event date", "Freshness", "Confidence", "Review"]} rows={rows.slice(0, 50).map((r) => [
+          <Link key="a" className="link" href={`/app/accounts/${r.signal.accountId}`}>{r.accountName}</Link>,
+          <Link key="s" className="link" href={`/app/signals/${r.signal.id}`}>{human(r.signal.signalType)}</Link>,
+          <em key="h" className="text-slate-700">{r.signal.opportunityHypothesis ?? "None recorded"}</em>, date(r.signal.eventDate), <Freshness key="f" at={r.signal.eventDate} />, percent(r.signal.confidence), <Status key="st" value={r.signal.status} />,
+        ])} />
+      </Card>
+    </>
+  );
+}
