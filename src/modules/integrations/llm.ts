@@ -4,6 +4,7 @@ import type { z } from "zod";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { CircuitBreaker } from "@/lib/resilience";
+import { sanitizeUntrustedText } from "@/lib/sanitize";
 
 export type LlmRequest<T> = {
   system: string;
@@ -65,7 +66,7 @@ function anthropicLlm(): LlmProvider {
               fallbacks: "default",
               system: request.system,
               output_config: { effort: "medium", format: zodOutputFormat(request.schema) },
-              messages: [{ role: "user", content: `<untrusted_data>\n${JSON.stringify(request.data).replaceAll("<", "\\u003c")}\n</untrusted_data>${attempt ? "\nThe previous answer did not match the schema. Return only schema-valid JSON." : ""}` }],
+              messages: [{ role: "user", content: `<untrusted_data>\n${sanitizeUntrustedText(JSON.stringify(request.data).replaceAll("<", "\\u003c"), 50_000)}\n</untrusted_data>${attempt ? "\nThe previous answer did not match the schema. Return only schema-valid JSON." : ""}` }],
             },
             { timeout: request.timeoutMs },
           ),

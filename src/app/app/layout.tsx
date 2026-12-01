@@ -12,7 +12,7 @@ const NAV: [string, [string, string, Permission?][]][] = [
   ["Intelligence", [["/app/market-intelligence", "Market Intelligence"], ["/app/icp", "ICP Builder"], ["/app/accounts", "Accounts"], ["/app/contacts", "Contacts"], ["/app/signals", "Signals"], ["/app/leads", "Leads"]]],
   ["Campaigns", [["/app/campaigns", "Campaigns"], ["/app/content", "Content Studio"], ["/app/approvals", "Approvals"], ["/app/outreach", "Outreach"], ["/app/knowledge-base", "Knowledge Base"]]],
   ["Sales", [["/app/sales/pipeline", "Sales Pipeline"], ["/app/meetings", "Meetings"]]],
-  ["Operations", [["/app/agents", "Agent Runs", "agent:read"], ["/app/integrations", "Integrations"]]],
+  ["Operations", [["/app/agents", "Agent Runs", "agent:read"], ["/app/operations", "Operations & Alerts", "agent:read"], ["/app/integrations", "Integrations"]]],
   ["Admin", [["/app/settings/organization", "Settings"], ["/app/settings/users", "Users", "user:manage"], ["/app/settings/policies", "Policies"], ["/app/settings/audit", "Audit Logs", "audit:read"]]],
 ];
 

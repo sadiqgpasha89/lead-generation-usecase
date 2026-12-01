@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { contacts, outreachMessages, suppressions } from "@/db/schema";
+import { systemDb } from "@/db/client";
+import { contacts, globalSuppressions, outreachMessages, suppressions } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
 import { sha256 } from "@/lib/crypto";
 import { invalid, notFound } from "@/lib/errors";
@@ -11,10 +12,18 @@ export const emailHash = (email: string): string => sha256(normalizeEmail(email)
 
 export async function isSuppressed(tx: Tx, organizationId: string, contact: { id: string; businessEmail: string | null }): Promise<boolean> {
   const email = contact.businessEmail ? normalizeEmail(contact.businessEmail) : null;
+  const domain = email ? (email.split("@")[1] ?? "") : null;
+  const hash = email ? emailHash(email) : null;
   const matches = [eq(suppressions.contactId, contact.id)];
-  if (email) matches.push(eq(suppressions.emailHash, emailHash(email)), eq(suppressions.domain, email.split("@")[1] ?? ""));
+  if (hash && domain) matches.push(eq(suppressions.emailHash, hash), eq(suppressions.domain, domain));
   const [hit] = await tx.select({ id: suppressions.id }).from(suppressions).where(and(eq(suppressions.organizationId, organizationId), or(...matches))).limit(1);
-  return Boolean(hit);
+  if (hit) return true;
+  if (hash && domain) {
+    const [globalHit] = await tx.select({ id: globalSuppressions.id }).from(globalSuppressions)
+      .where(or(eq(globalSuppressions.emailHash, hash), eq(globalSuppressions.domain, domain))).limit(1);
+    if (globalHit) return true;
+  }
+  return false;
 }
 
 export type SuppressionInput = { contactId?: string; email?: string; domain?: string; reason: string; source: string };
@@ -69,4 +78,46 @@ export async function listSuppressions(ctx: Ctx) {
     tx.select({ id: suppressions.id, scope: suppressions.scope, domain: suppressions.domain, contactName: contacts.fullName, reason: suppressions.reason, source: suppressions.source, effectiveAt: suppressions.effectiveAt })
       .from(suppressions).leftJoin(contacts, eq(contacts.id, suppressions.contactId))
       .where(eq(suppressions.organizationId, ctx.organizationId)).orderBy(desc(suppressions.effectiveAt)).limit(200));
+}
+
+export async function addGlobalSuppression(ctx: Ctx, input: { email?: string; domain?: string; reason: string }): Promise<void> {
+  authorize(ctx, "settings:manage");
+  const email = input.email ? normalizeEmail(input.email) : undefined;
+  const domain = input.domain?.trim().toLowerCase();
+  if (!email && !domain) throw invalid("Provide an email address or domain for global suppression.");
+  await systemDb().insert(globalSuppressions).values({
+    emailHash: email ? emailHash(email) : undefined,
+    domain,
+    scope: domain ? "domain" : "contact",
+    reason: input.reason,
+    source: "global_manual",
+    createdBy: ctx.userId,
+  }).onConflictDoNothing();
+  await withTenant(ctx.organizationId, async (tx) => {
+    const affected = await tx.select({ id: contacts.id }).from(contacts).where(and(
+      eq(contacts.organizationId, ctx.organizationId),
+      or(
+        email ? sql`lower(${contacts.businessEmail}) = ${email}` : sql`false`,
+        domain ? sql`split_part(lower(${contacts.businessEmail}), '@', 2) = ${domain}` : sql`false`,
+      ),
+    ));
+    if (affected.length) {
+      await tx.update(outreachMessages)
+        .set({ status: "suppressed", failureCode: "SUPPRESSED", failureSafeMessage: "Withdrawn: global suppression.", lastEventAt: new Date() })
+        .where(and(eq(outreachMessages.organizationId, ctx.organizationId), inArray(outreachMessages.contactId, affected.map((a) => a.id)), inArray(outreachMessages.status, ["queued", "deferred"])));
+    }
+    await audit(tx, ctx, { action: "suppression.global_added", objectType: "global_suppression", reason: input.reason, details: { scope: domain ? "domain" : "contact" } });
+  });
+}
+
+export async function listGlobalSuppressions(ctx: Ctx) {
+  authorize(ctx, "data:read");
+  return systemDb().select({
+    id: globalSuppressions.id,
+    scope: globalSuppressions.scope,
+    domain: globalSuppressions.domain,
+    reason: globalSuppressions.reason,
+    source: globalSuppressions.source,
+    effectiveAt: globalSuppressions.effectiveAt,
+  }).from(globalSuppressions).orderBy(desc(globalSuppressions.effectiveAt)).limit(200);
 }

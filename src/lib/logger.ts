@@ -1,3 +1,4 @@
+import { currentCorrelationId } from "./correlation";
 import { env } from "./env";
 
 type Level = "debug" | "info" | "warn" | "error";
@@ -24,10 +25,12 @@ export function redact(value: unknown, depth = 0): unknown {
 
 function write(level: Level, message: string, fields: Record<string, unknown> = {}): void {
   if (ORDER[level] < ORDER[env().LOG_LEVEL]) return;
+  const correlationId = currentCorrelationId();
   const line = JSON.stringify({
     ts: new Date().toISOString(),
     level,
     env: env().APP_ENV,
+    ...(correlationId ? { correlationId } : {}),
     message,
     ...(redact(fields) as Record<string, unknown>),
   });

@@ -1,21 +1,23 @@
-# Build status (2026-12-02 — Phase 0 Baseline)
+# Build status (2026-12-02 — Phase 1 Production Foundations)
 
 ## Verified on this machine
 | Check | Result |
 |---|---|
 | `npm run typecheck` (`tsc --noEmit`) | Pass |
 | `npm run lint` (`eslint .`) | Pass |
-| `npm run test` (`vitest run`) | 5 files, 87 tests passed |
+| `npm run test` (`vitest run`) | 7 files, 95 tests passed |
 | `npm run test:workflow` (`vitest run --config vitest.workflow.config.ts`) | 1 file, 2 durable workflow tests passed |
-| `npm run secrets:scan` | Pass (179 files scanned) |
-| `npm run build` (`next build`) | Pass (32 steps, 6 workflows compiled) |
+| `npm run secrets:scan` | Pass |
+| `npm run db:verify-rls` | Pass (verified `kan_app` RLS across accounts, alerts, DLQ, and append-only audit logs) |
+| `npm run build` (`next build`) | Pass |
 
-**Not yet verified (targeted in Phase 1+):** Vercel staging/production deployment; managed PostgreSQL RLS verification; Anthropic adapter against live API; automated browser E2E suite; load, penetration, or accessibility tests; backup and restore drill; live CI execution on GitHub Actions.
+**Not yet verified (external infra / later phases):** Vercel staging/production live deployment; managed PostgreSQL RLS run against external Neon/RDS instance; Anthropic adapter against live API; browser Playwright automation.
 
 ## Acceptance criteria & capability coverage
 | Area | Current State | Gaps vs Blueprint | Target Phase |
 |---|---|---|---|
-| A. Identity, Auth & Security | Better Auth email/password, 8 RBAC roles, invite links, `withTenant` + `kan_app` RLS on 26 tenant tables, audit log | No MFA/SSO, no password reset flow, no global suppression table/API, no correlation ID propagation across workflows, no formal E2E/security suite | Phase 1 |
+| A. Identity, Auth & Security | Better Auth email/password, 8 RBAC roles, invite links, single-use password reset with session revocation, `withTenant` + `kan_app` RLS on 28 tenant tables, global + workspace suppression, prompt injection detection/sanitization, append-only audit log | No MFA/SSO (deferred until enterprise IdP decision) | Phase 1 (Done) / Enterprise |
+| L. Production Hardening & Ops | Health/ready endpoints, structured JSON logger with correlation ID propagation (`x-request-id`), operational alerts, dead-letter queue with replay/dismiss (`/app/operations`), `db:verify-rls` script, deployment/backup-restore/incident/privacy/testing runbooks, CI gates | Hosted Vercel/managed DB setup & restore drill await KAN cloud credentials | Phase 1 (Done) |
 | B. Catalogue, Knowledge Base & ICP | Service offerings + versions, draft knowledge assets, ICP profiles + versions | No document upload/chunking/hybrid RAG retrieval, no source-citation enforcement across all AI drafts, no natural-language ICP/discovery query conversion | Phase 2 / 3 |
 | C. Discovery & Account Dossiers | Fictional `demo_directory` + CSV import (2,000 rows inline), basic `/app/accounts/[id]` dossier, `account_facts` & `account_sources` | No real/plug-in discovery provider adapter interface with search builder, saved/scheduled searches, discovery workflow progress, or hypothesis vs verified-fact separation UI | Phase 2 |
 | D. Buying Signals | Manual signal entry + `signalAgent` from demo evidence, 6-state review workflow, expiry maintenance | No multi-source `SignalProvider` pipeline, no freshness/decay scoring transparency, no reviewer override history | Phase 2 |
@@ -26,7 +28,6 @@
 | I. Sales Pipeline & CRM | Opportunities table/pipeline (`stageEnum`), stage transitions, value setting, sales brief handoff, meetings | No Kanban board, stage history log, opportunity tasks/notes, sales copilot (meeting prep/discovery/proposal outline), CRM adapter (`CRMProvider`), Calendar adapter (`CalendarProvider`) | Phase 4 |
 | J. Analytics & Attribution | Pilot in-app aggregation, CSV export, funnel & metric definitions | No source/signal/campaign/multi-touch attribution touches table, no observed vs estimated disclosure, no experiment/A-B analytics, no cost/usage breakdown & data-completeness indicators | Phase 5 |
 | K. Advanced Growth Intelligence | Basic `/app/market-intelligence` signal rollup | No competitor intelligence monitoring, SEO/content strategy planner, webinar/event workflows, ABM target lists/tiers, or budget/forecasting modules | Phase 6 |
-| L. Production Hardening & Ops | Health/ready endpoints, structured JSON logger with redaction, circuit breaker, DB rate limiting, CI workflow | No staging/prod environment guardrails, no centralized correlation-ID tracing/alerting, no webhook replay/dead-letter handling, no backup/restore verification script/runbook, no Playwright E2E | Phase 1 |
 
 ## Decisions still requiring business sign-off before live launch
 Service lines and substantiable proof points; target markets and lawful basis per jurisdiction; selected CRM, email provider, sending domain (SPF/DKIM/DMARC), licensed company/contact data vendor, calendar provider, identity provider (SSO/MFA), LLM vendor/budget, retention periods, and named launch approver.

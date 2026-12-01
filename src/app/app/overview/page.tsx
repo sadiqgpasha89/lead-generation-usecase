@@ -6,6 +6,7 @@ import { listRuns } from "@/modules/agents/runtime";
 import { analytics, analyticsQuery, METRICS } from "@/modules/analytics/service";
 import { listApprovals } from "@/modules/campaigns/service";
 import { can } from "@/modules/governance/permissions";
+import { listAlerts } from "@/modules/operations/service";
 import { listSignals } from "@/modules/signals/service";
 
 export const metadata = { title: "Overview" };
@@ -18,10 +19,17 @@ export default async function Overview({ searchParams }: { searchParams: SearchP
   const { rows: signals } = await load(listSignals(ctx, { page: 1 }));
   const approvals = (await load(listApprovals(ctx))).filter((a) => a.approval.status === "pending");
   const runs = can(ctx.role, "agent:read") ? await load(listRuns(ctx)) : [];
+  const openAlerts = (await load(listAlerts(ctx, "open")));
   const v = data.values;
   return (
     <>
       <PageHeader title="Overview" description={`Refreshed ${dateTime(data.generatedAt)} (IST). Figures reflect records in this workspace only.`} />
+      {openAlerts.length > 0 && (
+        <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950">
+          <span><strong>{openAlerts.length} open operational alert(s)</strong>: {openAlerts[0]!.title}</span>
+          <Link className="link font-medium" href="/app/operations">Inspect alerts & recovery</Link>
+        </div>
+      )}
       <Filters action="/app/overview">
         <TextFilter name="from" label="From" type="date" value={params.from} />
         <TextFilter name="to" label="To" type="date" value={params.to} />
