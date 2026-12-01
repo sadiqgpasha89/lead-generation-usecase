@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { Bars, Card, date, Filters, PageHeader, percent, Select, Status, Table, Freshness, human } from "@/components/ui";
+import { ApiForm } from "@/components/client";
+import { Bars, Card, date, dateTime, Empty, Filters, PageHeader, percent, Select, Status, Table, Freshness, human } from "@/components/ui";
 import { country, NewIcp, signalOptions } from "@/components/domain";
 import { flatParams, load, pageSession, type SearchParams } from "@/lib/page";
 import { listServices } from "@/modules/catalogue/service";
 import { can } from "@/modules/governance/permissions";
+import { listCompetitors, listMarketingEvents, listSeoPlans } from "@/modules/intelligence/service";
 import { listSignals, signalQuery } from "@/modules/signals/service";
 
 export const metadata = { title: "Market Intelligence" };
@@ -12,6 +14,9 @@ export default async function Market({ searchParams }: { searchParams: SearchPar
   const { ctx } = await pageSession();
   const p = await flatParams(searchParams);
   const services = await load(listServices(ctx));
+  const competitors = await load(listCompetitors(ctx));
+  const events = await load(listMarketingEvents(ctx));
+  const seoPlans = await load(listSeoPlans(ctx));
   // Pilot scale: aggregate over the most recent source-backed signals.
   const all = [];
   for (let page = 1; page <= 8; page++) {
@@ -45,6 +50,55 @@ export default async function Market({ searchParams }: { searchParams: SearchPar
           <Link key="s" className="link" href={`/app/signals/${r.signal.id}`}>{human(r.signal.signalType)}</Link>,
           <em key="h" className="text-slate-700">{r.signal.opportunityHypothesis ?? "None recorded"}</em>, date(r.signal.eventDate), <Freshness key="f" at={r.signal.eventDate} />, percent(r.signal.confidence), <Status key="st" value={r.signal.status} />,
         ])} />
+      </Card>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <Card title="Competitor Intelligence" actions={can(ctx.role, "account:write") ? (
+          <ApiForm small trigger="Add competitor" endpoint="competitors" fields={[
+            { name: "name", label: "Competitor name", required: true },
+            { name: "domain", label: "Domain" },
+            { name: "positioning", label: "Market positioning (sourced)", type: "textarea", required: true },
+            { name: "differentiators", label: "KAN differentiators", type: "lines" },
+            { name: "sourceUrl", label: "Public source URL", type: "url" },
+          ]} />
+        ) : undefined}>
+          {competitors.length ? (
+            <Table caption="Competitors" head={["Competitor", "Positioning", "Differentiators", "Verified"]} rows={competitors.map((c) => [
+              c.name, c.positioning, c.differentiators.join("; ") || "—", <Freshness key="v" at={c.lastVerifiedAt} />,
+            ])} />
+          ) : <Empty title="No competitor profiles tracked yet" />}
+        </Card>
+        <Card title="Webinars & Executive Events" actions={can(ctx.role, "campaign:write") ? (
+          <ApiForm small trigger="Schedule event" endpoint="events" fields={[
+            { name: "title", label: "Event title", required: true },
+            { name: "eventType", label: "Type", type: "select", options: [["webinar", "Webinar"], ["executive_briefing", "Executive Briefing"], ["roundtable", "Roundtable"]] },
+            { name: "startsAt", label: "Date & time", type: "datetime", required: true },
+            { name: "serviceOfferingId", label: "Service", type: "select", options: services.map((s) => [s.id, s.name]) },
+            { name: "marketCode", label: "Market (ISO)", value: "IN" },
+          ]} />
+        ) : undefined}>
+          {events.length ? (
+            <Table caption="Events" head={["Event", "Type", "Date", "Registration", "Status"]} rows={events.map((e) => [
+              e.event.title, human(e.event.eventType), dateTime(e.event.startsAt),
+              e.formSlug ? <Link key="f" className="link text-xs" href={`/inbound/${e.formSlug}`}>/inbound/{e.formSlug}</Link> : "—",
+              <Status key="s" value={e.event.status} />,
+            ])} />
+          ) : <Empty title="No events scheduled" />}
+        </Card>
+      </div>
+      <Card title="SEO & Editorial Content Strategy" className="mt-4" actions={can(ctx.role, "content:write") ? (
+        <ApiForm small trigger="Add SEO topic" endpoint="seo/plans" fields={[
+          { name: "topic", label: "Topic / Pillar", required: true },
+          { name: "targetKeyword", label: "Target keyword", required: true },
+          { name: "funnelStage", label: "Funnel stage", type: "select", options: [["awareness", "Awareness"], ["consideration", "Consideration"], ["decision", "Decision"]] },
+          { name: "targetMonth", label: "Target month (YYYY-MM)", required: true, value: "2027-01" },
+          { name: "serviceOfferingId", label: "Service", type: "select", options: services.map((s) => [s.id, s.name]) },
+        ]} />
+      ) : undefined}>
+        {seoPlans.length ? (
+          <Table caption="SEO plans" head={["Month", "Topic", "Keyword", "Stage", "Service", "Status"]} rows={seoPlans.map((s) => [
+            s.plan.targetMonth, s.plan.topic, s.plan.targetKeyword, human(s.plan.funnelStage), s.serviceName ?? "All", <Status key="st" value={s.plan.status} />,
+          ])} />
+        ) : <Empty title="No SEO content plans recorded yet" />}
       </Card>
     </>
   );
