@@ -110,7 +110,10 @@ export const contentAgent = define({
 });
 
 /* A12 reply classification */
-export const REPLY_CATEGORIES = ["positive_interest", "meeting_request", "referral", "information_request", "objection", "not_interested", "out_of_office", "unsubscribe", "complaint", "wrong_person", "unknown"] as const;
+export const REPLY_CATEGORIES = [
+  "positive_interest", "meeting_request", "information_request", "referral", "not_interested", "wrong_person",
+  "unsubscribe", "out_of_office", "complaint", "security_privacy_concern", "pricing_negotiation", "objection", "unknown",
+] as const;
 export type ReplyCategory = (typeof REPLY_CATEGORIES)[number];
 export const replyAgent = define({
   id: "A12-reply-classification", name: "Reply Classification", version: "1.0.0", promptVersion: "reply-v1",
@@ -123,6 +126,8 @@ export const replyAgent = define({
   offline: (i) => {
     const t = i.reply;
     const rules: [ReplyCategory, RegExp, number, string][] = [
+      ["security_privacy_concern", /\b(soc ?2|iso ?27001|gdpr|dpdp|data privacy|security review|infosec|where did you get my)\b/i, 0.9, "Escalate to compliance/security owner for human review."],
+      ["pricing_negotiation", /\b(pricing|quote|rate card|commercial|discount|proposal|cost|budget estimate)\b/i, 0.88, "Escalate to sales owner; AI cannot quote pricing or terms."],
       ["out_of_office", /out of (the )?office|on leave|auto(matic)?[- ]reply/i, 0.95, "Wait; do not treat as engagement."],
       ["wrong_person", /wrong person|not the right (person|contact)|no longer (handle|responsible)/i, 0.85, "Review the contact record."],
       ["referral", /(reach out to|contact|speak (to|with)) (my colleague|our)|looping in|cc'?ing/i, 0.8, "Review the referral before contacting anyone new."],
@@ -130,7 +135,7 @@ export const replyAgent = define({
       ["meeting_request", /(schedule|set up|book|arrange).{0,30}(call|meeting|demo)|(call|meet|meeting).{0,30}(next week|tuesday|wednesday|thursday|monday|friday)|calendar invite/i, 0.92, "Sales to confirm a time."],
       ["information_request", /(send|share).{0,30}(details|information|deck|brochure|case)|can you tell|more about/i, 0.85, "Sales to answer with approved material."],
       ["positive_interest", /interested|sounds (good|useful|relevant)|keen|let'?s (talk|discuss)/i, 0.86, "Sales to follow up."],
-      ["objection", /too expensive|budget|not now|maybe later|next (quarter|year)/i, 0.7, "Human to decide on follow-up."],
+      ["objection", /too expensive|not now|maybe later|next (quarter|year)/i, 0.7, "Human to decide on follow-up."],
     ];
     const hit = rules.find(([, re]) => re.test(t));
     const span = hit ? hit[1].exec(t)?.[0] : undefined;
@@ -200,4 +205,33 @@ export const discoveryFilterAgent = define({
       keywords: [],
     };
   },
+});
+
+/* A15 campaign strategy planner */
+export const campaignPlannerAgent = define({
+  id: "A15-campaign-planner", name: "Campaign Strategy Planner", version: "1.0.0", promptVersion: "campaign-planner-v1",
+  purpose: "Propose an editable campaign strategy, messaging angle, KPI targets, and A/B test hypothesis.",
+  input: z.object({ serviceName: z.string(), markets: z.array(z.string()), personas: z.array(z.string()), objective: text(600) }),
+  output: z.object({
+    messagingAngle: text(500),
+    recommendedCta: text(200),
+    kpiTargets: z.object({ targetPositiveReplyRate: z.number(), targetMeetingRate: z.number() }),
+    abHypothesis: text(400),
+    sequenceOutline: z.array(z.object({ step: z.number().int().min(1).max(5), delayDays: z.number().int().min(0).max(30), focus: text(200) })).max(5),
+  }),
+  reads: ["service name", "target markets", "personas", "campaign objective"],
+  forbidden: ["activate campaigns", "invent performance guarantees or pricing"],
+  maxTokens: 1500, timeoutMs: 45_000, failurePolicy: "User can edit or ignore proposed strategy.",
+  system: "Propose a B2B email campaign strategy and A/B test hypothesis using only supplied inputs. Do not invent guarantees, customer logos, or metrics.",
+  offline: (i) => ({
+    messagingAngle: `Focus on how ${i.serviceName} supports ${i.personas.join(", ") || "decision makers"} across ${i.markets.join(", ") || "target markets"} around: ${clip(i.objective, 180)}`,
+    recommendedCta: "Would a brief 20-minute introductory call next week be useful to compare notes?",
+    kpiTargets: { targetPositiveReplyRate: 0.05, targetMeetingRate: 0.02 },
+    abHypothesis: `Hypothesis: A signal-referenced subject line (Variant B) will outperform a general service introduction (Variant A) on positive reply rate for ${i.serviceName}.`,
+    sequenceOutline: [
+      { step: 1, delayDays: 0, focus: `Relevance introduction tailored to ${i.personas[0] ?? "the buyer"}` },
+      { step: 2, delayDays: 4, focus: `Approved capability proof point for ${i.serviceName}` },
+      { step: 3, delayDays: 7, focus: "Polite thread close with opt-out clarity" },
+    ],
+  }),
 });

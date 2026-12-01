@@ -1,5 +1,7 @@
 import { env } from "@/lib/env";
 import { sha256 } from "@/lib/crypto";
+import { AppError } from "@/lib/errors";
+import { CircuitBreaker, PermanentError, withRetry } from "@/lib/resilience";
 
 export type OutboundEmail = { idempotencyKey: string; from: string; to: string; subject: string; text: string; headers: Record<string, string> };
 
@@ -29,9 +31,56 @@ export const mockEmail: EmailProvider = {
   },
 };
 
+const breaker = new CircuitBreaker("Email provider");
+
+function httpEmailProvider(kind: "resend" | "http_smtp"): EmailProvider {
+  const e = env();
+  const url = kind === "resend" ? (e.EMAIL_API_URL ?? "https://api.resend.com/emails") : e.EMAIL_API_URL;
+  const apiKey = e.EMAIL_API_KEY;
+  return {
+    name: kind,
+    simulated: false,
+    async send(message) {
+      if (!url || !apiKey) throw new AppError("PROVIDER_UNAVAILABLE", `Missing EMAIL_API_URL or EMAIL_API_KEY for ${kind}.`);
+      const res = await breaker.run(() => withRetry(async () => {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${apiKey}`,
+            "idempotency-key": message.idempotencyKey,
+          },
+          body: JSON.stringify({
+            from: message.from,
+            to: [message.to],
+            subject: message.subject,
+            text: message.text,
+            headers: message.headers,
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (r.status >= 400 && r.status < 500 && r.status !== 429) {
+          throw new PermanentError(`Provider rejected message with HTTP ${r.status}`);
+        }
+        if (!r.ok) throw new AppError("PROVIDER_UNAVAILABLE", `Provider returned HTTP ${r.status}`);
+        return r.json() as Promise<{ id?: string; providerMessageId?: string }>;
+      }));
+      return { providerMessageId: res.providerMessageId ?? res.id ?? `${kind}_${sha256(message.idempotencyKey).slice(0, 20)}` };
+    },
+    async lookup() {
+      // HTTP providers rely on idempotency-key header on retry or webhook reconciliation.
+      return null;
+    },
+  };
+}
+
 let override: EmailProvider | undefined;
 export const setEmailProvider = (p: EmailProvider | undefined): void => void (override = p);
-export const emailProvider = (): EmailProvider => override ?? mockEmail;
+export const emailProvider = (): EmailProvider => {
+  if (override) return override;
+  const kind = env().EMAIL_PROVIDER;
+  return kind === "mock" ? mockEmail : httpEmailProvider(kind);
+};
 
 /** Real (non-simulated) sending is only possible in production with the explicit environment switch. */
 export const providerAllowed = (provider: EmailProvider): boolean => provider.simulated || (env().APP_ENV === "production" && env().OUTBOUND_ENABLED);

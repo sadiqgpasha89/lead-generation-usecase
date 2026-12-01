@@ -6,6 +6,7 @@ import { randomToken } from "@/lib/crypto";
 import { conflict, notFound } from "@/lib/errors";
 import { audit } from "@/modules/audit/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
+import { indexKnowledgeAsset } from "@/modules/knowledge/rag";
 
 const list = z.array(z.string().trim().min(1).max(200)).max(40).default([]);
 export const serviceInput = z.object({
@@ -88,9 +89,12 @@ export async function serviceCatalogue(ctx: Ctx) {
 
 export const knowledgeInput = z.object({
   title: z.string().trim().min(3).max(200),
-  assetType: z.enum(["capability", "proof_point", "brand_voice", "policy"]),
+  assetType: z.enum(["capability", "proof_point", "brand_voice", "policy", "case_study", "playbook", "faq", "objection_handling", "pricing_guidance"]),
   serviceOfferingId: z.uuid().optional(),
-  body: z.string().trim().min(10).max(10_000),
+  industry: z.string().trim().max(100).optional(),
+  accessLevel: z.enum(["workspace", "restricted"]).default("workspace"),
+  expiresAt: z.coerce.date().optional(),
+  body: z.string().trim().min(10).max(20_000),
   sourceUrl: z.url({ protocol: /^https?$/ }).optional(),
 });
 
@@ -102,22 +106,25 @@ export async function listKnowledge(ctx: Ctx) {
       .where(eq(knowledgeAssets.organizationId, ctx.organizationId)).orderBy(desc(knowledgeAssets.updatedAt)).limit(200));
 }
 
-export async function createKnowledge(ctx: Ctx, input: z.infer<typeof knowledgeInput>): Promise<{ id: string }> {
+export async function createKnowledge(ctx: Ctx, rawInput: z.input<typeof knowledgeInput>): Promise<{ id: string }> {
   authorize(ctx, "content:write");
+  const input = knowledgeInput.parse(rawInput);
   return withTenant(ctx.organizationId, async (tx) => {
     if (input.serviceOfferingId) await currentServiceVersion(tx, ctx.organizationId, input.serviceOfferingId);
-    const [row] = await tx.insert(knowledgeAssets).values({ ...input, organizationId: ctx.organizationId, createdBy: ctx.userId }).returning({ id: knowledgeAssets.id });
-    await audit(tx, ctx, { action: "knowledge.created", objectType: "knowledge_asset", objectId: row!.id });
-    return row!;
+    const [row] = await tx.insert(knowledgeAssets).values({ ...input, organizationId: ctx.organizationId, createdBy: ctx.userId }).returning();
+    const chunks = await indexKnowledgeAsset(tx, ctx.organizationId, row!);
+    await audit(tx, ctx, { action: "knowledge.created", objectType: "knowledge_asset", objectId: row!.id, details: { chunks } });
+    return { id: row!.id };
   });
 }
 
 export async function approveKnowledge(ctx: Ctx, assetId: string): Promise<void> {
   authorize(ctx, "knowledge:approve");
   await withTenant(ctx.organizationId, async (tx) => {
-    const rows = await tx.update(knowledgeAssets).set({ status: "approved", approvedBy: ctx.userId, approvedAt: new Date() })
-      .where(and(eq(knowledgeAssets.organizationId, ctx.organizationId), eq(knowledgeAssets.id, assetId))).returning({ id: knowledgeAssets.id });
-    if (!rows.length) throw notFound("Knowledge asset");
+    const [row] = await tx.update(knowledgeAssets).set({ status: "approved", approvedBy: ctx.userId, approvedAt: new Date() })
+      .where(and(eq(knowledgeAssets.organizationId, ctx.organizationId), eq(knowledgeAssets.id, assetId))).returning();
+    if (!row) throw notFound("Knowledge asset");
+    await indexKnowledgeAsset(tx, ctx.organizationId, row);
     await audit(tx, ctx, { action: "knowledge.approved", objectType: "knowledge_asset", objectId: assetId });
   });
 }

@@ -20,6 +20,8 @@ import { setOutboundPaused } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } from "@/modules/governance/suppression";
 import * as icp from "@/modules/icp/service";
+import * as journeys from "@/modules/campaigns/journeys";
+import * as knowledgeRag from "@/modules/knowledge/rag";
 import * as operations from "@/modules/operations/service";
 import { processCampaign, retryMessage } from "@/modules/outreach/service";
 import { simulateInput, simulateProviderEvent } from "@/modules/outreach/simulator";
@@ -95,6 +97,7 @@ body("services/:id/approve", empty, async (ctx, _d, [id]) => (await catalogue.ap
 body("services/:id/archive", empty, async (ctx, _d, [id]) => (await catalogue.archiveService(ctx, id!), done));
 body("knowledge", catalogue.knowledgeInput, (ctx, d) => catalogue.createKnowledge(ctx, d), 201);
 body("knowledge/:id/approve", empty, async (ctx, _d, [id]) => (await catalogue.approveKnowledge(ctx, id!), done));
+get("knowledge/search", (ctx, { query }) => knowledgeRag.searchKnowledgeBase(ctx, knowledgeRag.kbSearchInput.parse(query)));
 body("icps", icp.icpInput, (ctx, d) => icp.saveIcp(ctx, d), 201);
 body("icps/:id", icp.icpInput, (ctx, d, [id]) => icp.saveIcp(ctx, d, id));
 body("icps/:id/activate", empty, async (ctx, _d, [id]) => (await icp.activateIcp(ctx, id!), done));
@@ -104,7 +107,16 @@ body("content/:id", content.revisionInput, (ctx, d, [id]) => content.saveRevisio
 body("content/:id/approve", z.object({ reason: z.string().trim().max(500).optional() }), async (ctx, d, [id]) => (await content.approveContent(ctx, id!, d.reason), done));
 
 /* campaigns, approvals, outreach, replies */
+body("campaigns/plan", journeys.plannerInput, (ctx, d) => journeys.proposeCampaignPlan(ctx, d));
 body("campaigns", campaigns.campaignInput, (ctx, d) => campaigns.saveCampaign(ctx, d), 201);
+get("journeys", (ctx) => journeys.listJourneys(ctx));
+body("journeys", journeys.journeyInput, (ctx, d) => journeys.saveJourney(ctx, d), 201);
+body("journeys/:id/activate", empty, async (ctx, _d, [id]) => (await journeys.setJourneyStatus(ctx, id!, "active"), done));
+body("journeys/:id/pause", empty, async (ctx, _d, [id]) => (await journeys.setJourneyStatus(ctx, id!, "paused"), done));
+body("journeys/:id/simulate", z.object({ accountId: z.uuid(), contactId: z.uuid().optional() }), (ctx, d, [id]) => journeys.simulateJourneyRun(ctx, id!, d.accountId, d.contactId));
+get("experiments", (ctx, { query }) => journeys.listExperiments(ctx, query.campaignId));
+body("experiments", journeys.experimentInput, (ctx, d) => journeys.createExperiment(ctx, d), 201);
+body("experiments/:id/conclude", z.object({ winnerVariant: z.enum(["A", "B", "inconclusive"]), reason: reason.shape.reason }), async (ctx, d, [id]) => (await journeys.concludeExperiment(ctx, id!, d.winnerVariant, d.reason), done));
 body("campaigns/:id", campaigns.campaignInput, (ctx, d, [id]) => campaigns.saveCampaign(ctx, d, id));
 body("campaigns/:id/submit", empty, (ctx, _d, [id]) => campaigns.submitCampaign(ctx, id!));
 body("campaigns/:id/activate", empty, async (ctx, _d, [id]) => {
