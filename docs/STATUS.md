@@ -21,7 +21,7 @@ Wikidata through the durable workflow and imported; real Wikidata profile eviden
 contact and signal CSV imports with provenance; 15 offline unit tests and 3 integration tests; a live test of the whole
 path against Wikidata. **GDELT:** parsing and filtering are unit tested with stubbed responses, but the service was
 unreachable from this machine during the manual run (the run recorded "gdelt: fetch failed" and continued), so live
-news signals have not been seen end to end. Not verified: Anthropic and Resend against the live services, any licensed
+news signals have not been seen end to end. **Added later the same day:** `greenhouse` (public job boards) and `newsroom` (company RSS/Atom feeds) sources, with an address-guarded fetcher and robots.txt checks; both verified live against real services (Greenhouse: Stripe, Airbnb; newsroom: a real feed on python.org), plus 37 offline unit tests. Large corporate sites often advertise no feed, so newsroom coverage is uneven. Not verified: Anthropic and Resend against the live services, any licensed
 data vendor, hosted deployment. Details and limits: [real-data.md](real-data.md).
 
 ## Acceptance criteria & capability coverage

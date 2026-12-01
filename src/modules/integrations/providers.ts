@@ -3,6 +3,7 @@ import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { CircuitBreaker, withRetry } from "@/lib/resilience";
 import { enabledPublicSources, gdeltHeadlines, gdeltMeta, wikidataMeta, wikidataProfile, wikidataSearch } from "./public-data";
+import { greenhouseJobs, greenhouseMeta, newsroomItems, newsroomMeta } from "./public-sources";
 import { demoDirectory, type DirectoryCompany, type DirectoryContact, type DirectoryEvidence } from "./demo-directory";
 
 export type ProviderCapability = "account_discovery" | "account_research" | "contact_enrichment" | "contact_verification" | "signal_detection";
@@ -165,6 +166,16 @@ const gdeltProvider: AccountResearchProvider = {
   evidence: (domain, context) => (context ? gdeltHeadlines(domain, context.name) : Promise.resolve([])),
 };
 
+const greenhouseProvider: AccountResearchProvider = {
+  meta: greenhouseMeta,
+  evidence: (domain, context) => (context ? greenhouseJobs(domain, context.name) : Promise.resolve([])),
+};
+
+const newsroomProvider: AccountResearchProvider = {
+  meta: newsroomMeta,
+  evidence: (domain, context) => (context ? newsroomItems(domain, context.name) : Promise.resolve([])),
+};
+
 let customDiscoveryProviders: AccountDiscoveryProvider[] | undefined;
 export const setDiscoveryProviders = (providers: AccountDiscoveryProvider[] | undefined): void => {
   customDiscoveryProviders = providers;
@@ -186,6 +197,8 @@ export function getResearchProviders(): AccountResearchProvider[] {
   const sources = enabledPublicSources();
   if (sources.includes("wikidata")) list.push(wikidataProvider);
   if (sources.includes("gdelt")) list.push(gdeltProvider);
+  if (sources.includes("greenhouse")) list.push(greenhouseProvider);
+  if (sources.includes("newsroom")) list.push(newsroomProvider);
   if (env().DEMO_MODE) list.push(demoProviders);
   return list;
 }

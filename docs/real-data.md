@@ -10,6 +10,8 @@ and news signals; the rest needs your own data, accounts and approvals, as liste
 | Companies | **Wikidata** (CC0): name, website, country, industry and headcount where editors recorded them | Partial and uneven. Large and well-known companies are covered far better than mid-size ones. No technology stack, revenue or contacts. Can be out of date; every record shows the Wikidata page and its last-modified date |
 | Company profile and facts | Wikidata, accepted only if the recorded website matches the account's domain | Same as above |
 | News headlines and signals | **GDELT** (headline, publisher, URL, date) | Free best-effort service with a strict rate limit (one request per 5 seconds) and occasional outages; a run reports "gdelt: unavailable" and continues. Headlines are weak evidence, so they are never scored until a person accepts them |
+| Hiring signals | **Greenhouse public job boards** (`greenhouse`) | Only companies that publish a Greenhouse board; board token is derived from the company name/domain and accepted only if the board's own name matches the company. Open roles show hiring, not buying intent, so they go to review like every signal. Verified live (Stripe, Airbnb) |
+| Company announcements | **Company newsroom feeds** (`newsroom`) | Reads only the RSS/Atom feed the company advertises on its own home page and hosts on its own site; items older than 120 days are dropped. Many large sites advertise no feed, so expect many accounts to yield nothing. Honours `robots.txt` (unreachable robots.txt means no fetch). Verified live against a real feed |
 | Your own accounts | CSV import (existing feature) | You must have the right to use the data |
 | Contacts | **CSV import** (`Contacts, Import contacts CSV`) or a licensed provider | No free public source of people or email addresses exists, and none is invented. Every row needs a `source`; rows arrive `unverified` unless the file says `provider_reported`; `verified` in a file is ignored |
 | Signals you found yourself | CSV import (`Signals, Import signals CSV`) | Every row needs a source URL, date and service; lands in the review queue |
@@ -55,3 +57,18 @@ product enforces these as gates, but it cannot decide for you whether you may co
 
 ## Checking the sources yourself
 `npm run test:live` calls the real Wikidata and GDELT services (network required; skips GDELT if unreachable).
+
+## Adding more free sources: `PUBLIC_DATA_SOURCES`
+`PUBLIC_DATA_SOURCES=wikidata,gdelt,greenhouse,newsroom` (any subset). All four need no key and supply companies and
+signals only, never people or email addresses.
+
+**Considered and not added.** Companies House (UK) and OpenCorporates need an API key in practice, so they are not
+"free, no key" sources; add them as licensed providers if you obtain keys. SEC EDGAR filings are keyless but cover US
+filers only and are matched by company name, which risks attaching a filing to the wrong company, so it is left out.
+
+**Safety of the newsroom fetcher.** Account domains come from stored data, so the fetcher is a possible request-forgery
+vector and is restricted accordingly (`src/lib/safe-fetch.ts`): HTTPS on port 443 only; no IP literals, `localhost`,
+`.local` or `.internal` names; the name is resolved once and the request is refused if any address is private, loopback,
+link-local or otherwise non-public (the same checked address is used to connect); redirects must stay on the company's
+own site; responses are capped at 1.5 MB with a 10 s timeout; one request per second; `robots.txt` is checked first.
+The User-Agent is generic (`KANGrowthEngine/0.1`) and carries `PUBLIC_DATA_CONTACT` only if you set it.

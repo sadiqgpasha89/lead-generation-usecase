@@ -27,7 +27,7 @@ const schema = z.object({
   CALENDAR_PROVIDER_URL: optional,
   CALENDAR_API_KEY: optional,
   WORKFLOW_MODE: z.enum(["durable", "inline", "await"]).default("durable"),
-  /** Comma-separated free public data sources to enable: wikidata, gdelt. */
+  /** Comma-separated free public data sources to enable: wikidata, gdelt, greenhouse, newsroom. */
   PUBLIC_DATA_SOURCES: optional,
   /** Optional contact URL or address that public APIs may ask for in the User-Agent. Never defaulted from user data. */
   PUBLIC_DATA_CONTACT: optional,

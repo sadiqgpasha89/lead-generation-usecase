@@ -121,6 +121,8 @@ export const INTEGRATIONS = [
   { provider: "mock_email", category: "email", displayName: "Mock email (simulated)" },
   { provider: "wikidata", category: "company_data", displayName: "Wikidata (public, free)" },
   { provider: "gdelt", category: "news_signals", displayName: "GDELT news headlines (public, free)" },
+  { provider: "greenhouse", category: "hiring_signals", displayName: "Greenhouse public job boards (free)" },
+  { provider: "newsroom", category: "news_signals", displayName: "Company newsroom feeds (free)" },
   { provider: "demo_directory", category: "company_data", displayName: "Fictional demo directory" },
   { provider: "csv_upload", category: "company_data", displayName: "CSV upload" },
   { provider: "llm", category: "ai", displayName: "Language model" },
@@ -129,6 +131,13 @@ export const INTEGRATIONS = [
   { provider: "calendar", category: "calendar", displayName: "Calendar" },
   { provider: "contact_data", category: "contact_data", displayName: "Licensed contact data" },
 ] as const;
+
+const PUBLIC_DETAIL: Record<string, string> = {
+  wikidata: "Company facts (CC0). Partial, community-maintained coverage.",
+  gdelt: "Headline metadata only. Rate limited to one request per 5 seconds.",
+  greenhouse: "Open roles from a company's own Greenhouse board, only when the board's name matches the company.",
+  newsroom: "Items from the RSS/Atom feed a company advertises on its own site. Honours robots.txt; HTTPS and public addresses only.",
+};
 
 export function integrationState(provider: string): { status: "connected" | "not_configured"; mode: "live" | "simulated" | "unavailable"; detail: string } {
   const demo = env().DEMO_MODE;
@@ -139,8 +148,10 @@ export function integrationState(provider: string): { status: "connected" | "not
       return demo ? { status: "connected", mode: "simulated", detail: "Invented companies and people on .example domains." } : { status: "not_configured", mode: "unavailable", detail: "Disabled outside demo mode." };
     case "wikidata":
     case "gdelt":
+    case "greenhouse":
+    case "newsroom":
       return enabledPublicSources().includes(provider)
-        ? { status: "connected", mode: "live", detail: provider === "wikidata" ? "Company facts (CC0). Partial, community-maintained coverage." : "Headline metadata only. Rate limited to one request per 5 seconds." }
+        ? { status: "connected", mode: "live", detail: PUBLIC_DETAIL[provider] ?? "Public source." }
         : { status: "not_configured", mode: "unavailable", detail: "Set PUBLIC_DATA_SOURCES to enable this free public source." };
     case "csv_upload":
       return { status: "connected", mode: "live", detail: "Upload files you have the right to use." };

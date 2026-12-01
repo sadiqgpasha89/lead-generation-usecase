@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
@@ -14,12 +15,15 @@ import type { DirectoryCompany, DirectoryEvidence } from "./demo-directory";
  * Everything returned carries its source URL and retrieval/modified date; nothing is inferred.
  */
 
-export type PublicSource = "wikidata" | "gdelt";
+export const PUBLIC_SOURCES = ["wikidata", "gdelt", "greenhouse", "newsroom"] as const;
+export type PublicSource = (typeof PUBLIC_SOURCES)[number];
 export const enabledPublicSources = (): PublicSource[] =>
-  (env().PUBLIC_DATA_SOURCES ?? "").split(",").map((s) => s.trim().toLowerCase()).filter((s): s is PublicSource => s === "wikidata" || s === "gdelt");
+  (env().PUBLIC_DATA_SOURCES ?? "").split(",").map((s) => s.trim().toLowerCase()).filter((s): s is PublicSource => (PUBLIC_SOURCES as readonly string[]).includes(s));
 
-const userAgent = (): string => `KANGrowthEngine/0.1 (self-hosted public-data client${env().PUBLIC_DATA_CONTACT ? `; ${env().PUBLIC_DATA_CONTACT}` : ""})`;
+export const userAgent = (): string => `KANGrowthEngine/0.1 (self-hosted public-data client${env().PUBLIC_DATA_CONTACT ? `; ${env().PUBLIC_DATA_CONTACT}` : ""})`;
 const DAY = 86_400_000;
+/** Stable, collision-resistant id for a URL (a truncated URL prefix is shared by every page of one site). */
+export const urlRef = (url: string): string => createHash("sha256").update(url).digest("hex").slice(0, 24);
 const WIKIDATA_API = "https://www.wikidata.org/w/api.php";
 const GDELT_API = "https://api.gdeltproject.org/api/v2/doc/doc";
 
@@ -66,12 +70,17 @@ class Throttle {
 }
 const wikidataThrottle = new Throttle(400);
 const gdeltThrottle = new Throttle(5_500);
-const breakers = { wikidata: new CircuitBreaker("Wikidata"), gdelt: new CircuitBreaker("GDELT") };
+export const greenhouseThrottle = new Throttle(500);
+const breakers = { wikidata: new CircuitBreaker("Wikidata"), gdelt: new CircuitBreaker("GDELT"), greenhouse: new CircuitBreaker("Greenhouse"), newsroom: new CircuitBreaker("Company newsroom") };
+export const sourceBreaker = (source: PublicSource): CircuitBreaker => breakers[source];
+export { Throttle };
 
-async function getJson(source: PublicSource, url: string, throttle: Throttle, attempts = 3): Promise<unknown> {
+/** A 404 is an answer ("no such record"), not an outage: it returns null and never trips the breaker. */
+export async function getJson(source: PublicSource, url: string, throttle: Throttle, attempts = 3, allowNotFound = false): Promise<unknown> {
   return breakers[source].run(() => withRetry(() => throttle.run(async () => {
     const r = await fetch(url, { headers: { "user-agent": userAgent(), accept: "application/json" }, signal: AbortSignal.timeout(12_000) });
     const text = await r.text();
+    if (allowNotFound && r.status === 404) return null;
     if (r.status === 429 || r.status >= 500) throw new AppError("PROVIDER_UNAVAILABLE", `${source} returned HTTP ${r.status}`);
     if (!r.ok) throw new AppError("PROVIDER_UNAVAILABLE", `${source} rejected the request (HTTP ${r.status})`);
     try {
@@ -255,7 +264,7 @@ export async function gdeltHeadlines(domain: string, name: string, maxRecords = 
     const seen = parseSeenDate(a.seendate);
     const kind = classifyHeadline(a.title);
     items.push({
-      ref: `gdelt:${Buffer.from(a.url).toString("base64url").slice(0, 40)}`, kind, sourceName: a.domain ?? "News (via GDELT)", sourceUrl: a.url,
+      ref: `gdelt:${urlRef(a.url)}`, kind, sourceName: a.domain ?? "News (via GDELT)", sourceUrl: a.url,
       publishedDaysAgo: seen ? Math.max(0, Math.floor((Date.now() - seen.getTime()) / DAY)) : 30,
       summary: a.title.replace(/\s+/g, " ").trim().slice(0, 300),
       // A headline that names the company is weak evidence of any initiative: a person must still review it.
