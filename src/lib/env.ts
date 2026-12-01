@@ -4,7 +4,7 @@ const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 const optional = z.string().optional().transform((v) => (v?.trim() ? v.trim() : undefined));
 
 const schema = z.object({
-  APP_ENV: z.enum(["local", "test", "preview", "production"]).default("local"),
+  APP_ENV: z.enum(["local", "test", "preview", "staging", "production"]).default("local"),
   APP_URL: z.url().default("http://localhost:3000"),
   DATABASE_URL: optional,
   PGLITE_DIR: z.string().default(".data/pglite"),
@@ -39,7 +39,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     throw new Error(`Invalid environment: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`);
   }
   const v = parsed.data;
-  const deployed = v.APP_ENV === "preview" || v.APP_ENV === "production";
+  const deployed = v.APP_ENV === "preview" || v.APP_ENV === "staging" || v.APP_ENV === "production";
   const missing: string[] = [];
   const secret = (name: "AUTH_SECRET" | "SIGNING_SECRET" | "WEBHOOK_SECRET"): string => {
     const value = v[name];
@@ -52,6 +52,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   const SIGNING_SECRET = secret("SIGNING_SECRET");
   const WEBHOOK_SECRET = secret("WEBHOOK_SECRET");
   if (deployed && !v.DATABASE_URL) missing.push("DATABASE_URL");
+  if (v.CRON_SECRET && v.CRON_SECRET.length < 16) missing.push("CRON_SECRET");
   if (v.LLM_PROVIDER === "anthropic" && !v.ANTHROPIC_API_KEY) missing.push("ANTHROPIC_API_KEY");
   if (missing.length) throw new Error(`Missing or too-short environment variables: ${missing.join(", ")}`);
   return {

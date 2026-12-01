@@ -1,20 +1,23 @@
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import { agentRuns, agentRunSteps, users } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
+import { currentCorrelationId } from "@/lib/correlation";
 import { env } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { log } from "@/lib/logger";
 import { audit } from "@/modules/audit/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { llm } from "@/modules/integrations/llm";
+import { raiseAlert, recordDeadLetter } from "@/modules/operations/service";
 import type { AgentDefinition } from "./definitions";
 
 export type RunSpec = { workflowName: string; idempotencyKey: string; initiatedBy?: string; parentObjectType?: string; parentObjectId?: string; inputSummary?: Record<string, unknown> };
 
 /** Returns the existing run when the same key is submitted twice. */
 export async function createRun(organizationId: string, spec: RunSpec): Promise<{ id: string; created: boolean }> {
+  const correlationId = currentCorrelationId();
   return withTenant(organizationId, async (tx) => {
-    const [row] = await tx.insert(agentRuns).values({ ...spec, organizationId, workflowVersion: "1", inputSummary: spec.inputSummary ?? {} }).onConflictDoNothing().returning({ id: agentRuns.id });
+    const [row] = await tx.insert(agentRuns).values({ ...spec, correlationId, organizationId, workflowVersion: "1", inputSummary: spec.inputSummary ?? {} }).onConflictDoNothing().returning({ id: agentRuns.id });
     if (row) return { id: row.id, created: true };
     const [existing] = await tx.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.organizationId, organizationId), eq(agentRuns.idempotencyKey, spec.idempotencyKey)));
     return { id: existing!.id, created: false };
@@ -32,9 +35,29 @@ export async function beginRun(organizationId: string, runId: string): Promise<b
 }
 
 export async function finishRun(organizationId: string, runId: string, status: "succeeded" | "partial" | "failed", output: Record<string, unknown> = {}, error?: { code: string; message: string }): Promise<void> {
-  await withTenant(organizationId, (tx) =>
+  const updated = await withTenant(organizationId, (tx) =>
     tx.update(agentRuns).set({ status, finishedAt: new Date(), outputSummary: output, errorCode: error?.code, errorSafeMessage: error?.message })
-      .where(and(eq(agentRuns.organizationId, organizationId), eq(agentRuns.id, runId), eq(agentRuns.status, "running"))).then(() => undefined));
+      .where(and(eq(agentRuns.organizationId, organizationId), eq(agentRuns.id, runId), eq(agentRuns.status, "running")))
+      .returning({ id: agentRuns.id, workflowName: agentRuns.workflowName, idempotencyKey: agentRuns.idempotencyKey }));
+  if (status === "failed" && updated.length) {
+    const run = updated[0]!;
+    await raiseAlert(organizationId, {
+      severity: error?.code === "BUDGET_EXCEEDED" ? "critical" : "warning",
+      category: error?.code === "BUDGET_EXCEEDED" ? "budget_exhausted" : "workflow_failure",
+      title: `Workflow ${run.workflowName} failed`,
+      message: error?.message ?? "Workflow run failed. Review and replay from operations or agent runs.",
+      objectType: "agent_run",
+      objectId: runId,
+      metadata: { errorCode: error?.code ?? "UNKNOWN" },
+    });
+    await recordDeadLetter(organizationId, {
+      jobType: "workflow",
+      jobKey: run.idempotencyKey,
+      payload: { runId, workflowName: run.workflowName },
+      errorCode: error?.code ?? "UNKNOWN",
+      errorMessage: error?.message ?? "Workflow run failed.",
+    });
+  }
 }
 
 export async function spendToday(organizationId: string): Promise<number> {

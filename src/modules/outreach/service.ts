@@ -15,6 +15,7 @@ import { readSettings } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { emailHash, isSuppressed } from "@/modules/governance/suppression";
 import { emailProvider, providerAllowed, type OutboundEmail } from "@/modules/integrations/email";
+import { raiseAlert, recordDeadLetter } from "@/modules/operations/service";
 import { render, unsubscribeToken } from "./render";
 
 const SENT_STATES = ["sending", "delivery_unknown", "sent", "delivered", "replied", "bounced", "complained", "unsubscribed"] as const;
@@ -149,7 +150,19 @@ export async function dispatchMessage(organizationId: string, messageId: string,
     return { status: "deferred", reasons: ["PROVIDER_RATE_LIMIT"] };
   }
   const claimed = await claim(organizationId, messageId, now);
-  if (!("email" in claimed)) return claimed;
+  if (!("email" in claimed)) {
+    if (claimed.reasons.includes("PROVIDER_NOT_ALLOWED")) {
+      await raiseAlert(organizationId, {
+        severity: "critical",
+        category: "unauthorized_outbound",
+        title: "Unauthorized outbound send blocked",
+        message: "Dispatch attempted with non-simulated email provider outside authorized production outbound mode.",
+        objectType: "outreach_message",
+        objectId: messageId,
+      });
+    }
+    return claimed;
+  }
   const provider = emailProvider();
   try {
     const result = await provider.send(claimed.email);
@@ -158,6 +171,7 @@ export async function dispatchMessage(organizationId: string, messageId: string,
   } catch (error) {
     if (error instanceof PermanentError) {
       await settle(organizationId, messageId, { status: "failed", failureCode: "PROVIDER_REJECTED", failureSafeMessage: "The provider rejected the message." }, "outreach.failed");
+      await recordDeadLetter(organizationId, { jobType: "outreach", jobKey: messageId, payload: { messageId }, errorCode: "PROVIDER_REJECTED", errorMessage: "The provider rejected the message." });
       return { status: "failed", reasons: ["PROVIDER_REJECTED"] };
     }
     // The provider may or may not have accepted it: never resend blindly.
@@ -175,7 +189,10 @@ export async function reconcile(organizationId: string, now = new Date(), staleA
     const found = await emailProvider().lookup(m.idempotencyKey);
     if (found) await settle(organizationId, m.id, { status: "sent", providerMessageId: found.providerMessageId, failureCode: null, failureSafeMessage: null }, "outreach.reconciled_sent");
     else if (m.attempts < MAX_ATTEMPTS) await settle(organizationId, m.id, { status: "queued", scheduledAt: now, sentAt: null }, "outreach.reconciled_requeued");
-    else await settle(organizationId, m.id, { status: "failed", failureCode: "RETRIES_EXHAUSTED", failureSafeMessage: "Delivery could not be confirmed." }, "outreach.failed");
+    else {
+      await settle(organizationId, m.id, { status: "failed", failureCode: "RETRIES_EXHAUSTED", failureSafeMessage: "Delivery could not be confirmed." }, "outreach.failed");
+      await recordDeadLetter(organizationId, { jobType: "outreach", jobKey: m.id, payload: { messageId: m.id }, errorCode: "RETRIES_EXHAUSTED", errorMessage: "Delivery could not be confirmed after max attempts." });
+    }
   }
   return rows.length;
 }

@@ -283,6 +283,15 @@ export const suppressions = pgTable("suppression_entries", {
   emailHash: text("email_hash"), domain: text("domain"), scope: text("scope").notNull().default("contact"), reason: text("reason").notNull(),
   source: text("source").notNull(), effectiveAt: ts("effective_at").notNull().defaultNow(), createdBy: userRef("created_by"), createdAt: createdAt(),
 }, (t) => [uniqueIndex("uq_suppression_email").on(t.organizationId, t.emailHash), uniqueIndex("uq_suppression_domain").on(t.organizationId, t.domain), index("idx_suppression_contact").on(t.organizationId, t.contactId)]);
+export const globalSuppressions = pgTable("global_suppressions", {
+  id: id(), emailHash: text("email_hash"), domain: text("domain"), scope: text("scope").notNull().default("contact"),
+  reason: text("reason").notNull(), source: text("source").notNull(), effectiveAt: ts("effective_at").notNull().defaultNow(),
+  createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [uniqueIndex("uq_global_suppression_email").on(t.emailHash), uniqueIndex("uq_global_suppression_domain").on(t.domain)]);
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: id(), userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(), expiresAt: ts("expires_at").notNull(), usedAt: ts("used_at"), createdAt: createdAt(),
+}, (t) => [index("idx_pwd_reset_user").on(t.userId)]);
 
 /* ───── sales ───── */
 export type SalesBrief = { summary: string; discoveryQuestions: string[]; serviceRelevance: string; nextAction: string; unknowns: string[]; evidenceIds: string[] };
@@ -303,7 +312,7 @@ export const meetings = pgTable("meetings", {
 /* ───── operations ───── */
 export const agentRuns = pgTable("agent_runs", {
   id: id(), organizationId: orgId(), workflowName: text("workflow_name").notNull(), workflowVersion: text("workflow_version").notNull(),
-  workflowRunId: text("workflow_run_id"), status: runStatusEnum("status").notNull().default("queued"), initiatedBy: userRef("initiated_by"),
+  workflowRunId: text("workflow_run_id"), correlationId: text("correlation_id"), status: runStatusEnum("status").notNull().default("queued"), initiatedBy: userRef("initiated_by"),
   parentObjectType: text("parent_object_type"), parentObjectId: uuid("parent_object_id"), idempotencyKey: text("idempotency_key").notNull(),
   provider: text("provider"), model: text("model"), promptVersion: text("prompt_version"), inputSummary: json<Obj>("input_summary", "{}"),
   outputSummary: json<Obj>("output_summary", "{}"), estimatedCost: money("estimated_cost", 6).notNull().default(0),
@@ -332,3 +341,21 @@ export const auditLogs = pgTable("audit_logs", {
   action: text("action").notNull(), objectType: text("object_type"), objectId: uuid("object_id"), outcome: text("outcome").notNull().default("success"),
   reason: text("reason"), requestId: text("request_id"), details: jsonb("details").$type<Obj>(), createdAt: createdAt(),
 }, (t) => [index("idx_audit_org_created").on(t.organizationId, t.createdAt)]);
+export const operationalAlerts = pgTable("operational_alerts", {
+  id: id(), organizationId: orgId(), severity: text("severity").notNull().default("warning"),
+  category: text("category").notNull(), title: text("title").notNull(), message: text("message").notNull(),
+  correlationId: text("correlation_id"), objectType: text("object_type"), objectId: uuid("object_id"),
+  status: text("status").notNull().default("open"), acknowledgedBy: userRef("acknowledged_by"),
+  acknowledgedAt: ts("acknowledged_at"), resolvedAt: ts("resolved_at"),
+  metadata: json<Obj>("metadata", "{}"), createdAt: createdAt(),
+}, (t) => [index("idx_alerts_org_status").on(t.organizationId, t.status, t.createdAt)]);
+export const deadLetterJobs = pgTable("dead_letter_jobs", {
+  id: id(), organizationId: orgId(), jobType: text("job_type").notNull(), jobKey: text("job_key").notNull(),
+  payload: json<Obj>("payload", "{}"), errorCode: text("error_code").notNull(), errorMessage: text("error_message").notNull(),
+  correlationId: text("correlation_id"), attempts: integer("attempts").notNull().default(1),
+  status: text("status").notNull().default("pending"), replayedBy: userRef("replayed_by"), replayedAt: ts("replayed_at"),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("uq_dlq_org_key").on(t.organizationId, t.jobType, t.jobKey),
+  index("idx_dlq_org_status").on(t.organizationId, t.status, t.createdAt),
+]);

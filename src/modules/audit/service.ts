@@ -1,5 +1,6 @@
 import { auditLogs } from "@/db/schema";
 import type { Tx } from "@/db/tenant";
+import { currentCorrelationId } from "@/lib/correlation";
 import { redact } from "@/lib/logger";
 
 export type Actor = { organizationId: string; userId?: string | null; requestId?: string; actorType?: "user" | "system" | "agent" | "provider" | "recipient" };
@@ -19,7 +20,7 @@ export async function audit(tx: Tx, actor: Actor, entry: AuditEntry): Promise<vo
     organizationId: actor.organizationId,
     actorUserId: actor.userId ?? null,
     actorType: actor.actorType ?? (actor.userId ? "user" : "system"),
-    requestId: actor.requestId,
+    requestId: actor.requestId ?? currentCorrelationId(),
     action: entry.action,
     objectType: entry.objectType,
     objectId: entry.objectId,

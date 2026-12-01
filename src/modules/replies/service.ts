@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { accounts, audienceMembers, campaigns, contacts, outreachMessages, replies } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
 import { notFound } from "@/lib/errors";
+import { detectPromptInjection, sanitizeUntrustedText } from "@/lib/sanitize";
 import { replyAgent, REPLY_CATEGORIES, type ReplyCategory } from "@/modules/agents/definitions";
 import { runAgent } from "@/modules/agents/runtime";
 import { audit } from "@/modules/audit/service";
@@ -26,7 +27,8 @@ export function deterministicCategory(text: string): "unsubscribe" | "complaint"
 export async function recordReply(tx: Tx, organizationId: string, input: { outreachMessageId: string; providerReplyId: string; text: string; receivedAt: Date }): Promise<{ id: string; created: boolean }> {
   const [m] = await tx.select().from(outreachMessages).where(and(eq(outreachMessages.organizationId, organizationId), eq(outreachMessages.id, input.outreachMessageId)));
   if (!m) throw notFound("Message");
-  const text = input.text.replace(/\u0000/g, "").slice(0, 5000);
+  const text = sanitizeUntrustedText(input.text, 5000);
+  const injection = detectPromptInjection(text);
   const rule = deterministicCategory(text);
   const [row] = await tx.insert(replies).values({
     organizationId, outreachMessageId: m.id, campaignId: m.campaignId, accountId: m.accountId, contactId: m.contactId, providerReplyId: input.providerReplyId,
@@ -36,6 +38,12 @@ export async function recordReply(tx: Tx, organizationId: string, input: { outre
   if (!row) {
     const [existing] = await tx.select({ id: replies.id }).from(replies).where(and(eq(replies.organizationId, organizationId), eq(replies.providerReplyId, input.providerReplyId)));
     return { id: existing!.id, created: false };
+  }
+  if (injection.flagged) {
+    await audit(tx, { organizationId, actorType: "system" }, {
+      action: "security.prompt_injection_flagged", objectType: "reply", objectId: row.id, outcome: "blocked",
+      details: { signals: injection.signals },
+    });
   }
   // An automatic out-of-office does not end the sequence.
   const autoReply = !rule && /out of (the )?office|auto(matic)?[- ]reply/i.test(text);
@@ -58,8 +66,9 @@ export async function classifyReply(organizationId: string, replyId: string, run
   });
   const { reply } = loaded;
   if (reply.classification || reply.reviewedAt || !reply.bodyText) return { category: reply.category, review: reply.reviewRequired };
+  const injection = detectPromptInjection(reply.bodyText);
   const output = await runAgent(organizationId, runId, "classify", replyAgent, { reply: reply.bodyText, subject: loaded.subject ?? "" });
-  const review = output.confidence < REVIEW_THRESHOLD || REVIEW_ALWAYS.includes(output.category);
+  const review = injection.flagged || output.confidence < REVIEW_THRESHOLD || REVIEW_ALWAYS.includes(output.category);
   await withTenant(organizationId, async (tx) => {
     await tx.update(replies).set({
       category: output.category, confidence: output.confidence, reviewRequired: review,

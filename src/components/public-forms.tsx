@@ -28,6 +28,7 @@ export function LoginForm({ demoAccounts }: { demoAccounts: [string, string][] }
       <label className="block text-sm font-medium">Password<input className="input mt-1" type="password" name="password" required autoComplete="current-password" /></label>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+      <p className="text-right text-xs"><a className="link" href="/forgot-password">Forgot password?</a></p>
       {demoAccounts.length > 0 && (
         <div className="border-t border-slate-200 pt-3">
           <p className="mb-2 text-xs text-slate-600">Demo accounts (fills the email; the password is in your local <code>.env.local</code>)</p>
@@ -73,5 +74,67 @@ export function UnsubscribeForm({ token }: { token: string }) {
       <button className="btn btn-primary" disabled={state === "busy"} onClick={async () => { setState("busy"); try { await api(`/api/unsubscribe/${encodeURIComponent(token)}`); setState("done"); } catch { setState("error"); } }}>Unsubscribe</button>
       {state === "error" && <p role="alert" className="text-sm text-red-800">This link is not valid. Reply to the message with &quot;unsubscribe&quot; instead.</p>}
     </div>
+  );
+}
+
+export function ForgotPasswordForm() {
+  const [done, setDone] = useState(false);
+  const [devToken, setDevToken] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    try {
+      const res = await api<{ devToken?: string }>("/api/password-reset/request", { email: new FormData(e.currentTarget).get("email") });
+      setDevToken(res.devToken ?? null);
+      setDone(true);
+    } catch (err) {
+      setError((err as { message?: string }).message ?? "Unable to process request.");
+    }
+  }
+  if (done) {
+    return (
+      <div className="space-y-3 text-sm" role="status">
+        <p>If an active account matches that email, a single-use reset token has been generated.</p>
+        {devToken && <p className="rounded bg-amber-50 p-2 text-amber-900">Local/test reset link: <a className="link font-medium" href={`/reset-password/${encodeURIComponent(devToken)}`}>Open reset form</a></p>}
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={submit} method="post" className="space-y-3">
+      <label className="block text-sm font-medium">Work email<input className="input mt-1" name="email" type="email" required autoComplete="username" /></label>
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      <button className="btn btn-primary w-full">Request reset link</button>
+    </form>
+  );
+}
+
+export function ResetPasswordForm({ token }: { token: string }) {
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    const data = new FormData(e.currentTarget);
+    if (data.get("password") !== data.get("confirm")) {
+      setError("Passwords do not match.");
+      return;
+    }
+    try {
+      await api("/api/password-reset/complete", { token, password: data.get("password") });
+      setDone(true);
+    } catch (err) {
+      const x = err as { message?: string; details?: string[] };
+      setError([x.message, ...(x.details ?? [])].filter(Boolean).join(" "));
+    }
+  }
+  if (done) return <p role="status" className="text-sm">Password updated and existing sessions signed out. <a className="link" href="/login">Sign in</a>.</p>;
+  return (
+    <form onSubmit={submit} method="post" className="space-y-3">
+      <label className="block text-sm font-medium">New password (12+ characters)<input className="input mt-1" name="password" type="password" required minLength={12} autoComplete="new-password" /></label>
+      <label className="block text-sm font-medium">Confirm password<input className="input mt-1" name="confirm" type="password" required minLength={12} autoComplete="new-password" /></label>
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      <button className="btn btn-primary w-full">Update password</button>
+    </form>
   );
 }

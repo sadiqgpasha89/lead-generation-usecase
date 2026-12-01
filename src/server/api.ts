@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { verificationEnum, accountStatusEnum } from "@/db/schema";
 import { isUuid } from "@/db/tenant";
+import { normalizeCorrelationId, withCorrelation } from "@/lib/correlation";
 import { notFound } from "@/lib/errors";
-import { assertSameOrigin, errorResponse, json, newRequestId, readJson } from "@/lib/http";
+import { assertSameOrigin, errorResponse, json, readJson } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
 import * as accounts from "@/modules/accounts/service";
 import * as admin from "@/modules/admin/service";
@@ -15,8 +16,9 @@ import * as contacts from "@/modules/contacts/service";
 import * as content from "@/modules/content/service";
 import { setOutboundPaused } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
-import { addManualSuppression } from "@/modules/governance/suppression";
+import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } from "@/modules/governance/suppression";
 import * as icp from "@/modules/icp/service";
+import * as operations from "@/modules/operations/service";
 import { processCampaign, retryMessage } from "@/modules/outreach/service";
 import { simulateInput, simulateProviderEvent } from "@/modules/outreach/simulator";
 import { REPLY_CATEGORIES } from "@/modules/agents/definitions";
@@ -65,6 +67,8 @@ body("contacts/:id/erase", reason, async (ctx, d, [id]) => (await contacts.erase
 body("signals", signals.manualSignalInput, (ctx, d) => signals.addSignal(ctx, d), 201);
 body("signals/:id/review", signals.reviewInput, async (ctx, d, [id]) => (await signals.reviewSignal(ctx, id!, d), done));
 body("suppressions", z.object({ contactId: z.uuid().optional(), email: z.email().optional(), domain: z.string().trim().min(4).max(200).optional(), reason: reason.shape.reason }), async (ctx, d) => (await addManualSuppression(ctx, d), done), 201);
+get("suppressions/global", (ctx) => listGlobalSuppressions(ctx));
+body("suppressions/global", z.object({ email: z.email().optional(), domain: z.string().trim().min(4).max(200).optional(), reason: reason.shape.reason }), async (ctx, d) => (await addGlobalSuppression(ctx, d), done), 201);
 
 /* catalogue, knowledge, ICP, content */
 body("services", catalogue.serviceInput, (ctx, d) => catalogue.saveService(ctx, d), 201);
@@ -125,6 +129,12 @@ body("meetings", sales.meetingInput, (ctx, d) => sales.createMeeting(ctx, d), 20
 get("agent-runs/:id", (ctx, { params }) => getRun(ctx, params[0]!));
 body("agent-runs/:id/cancel", empty, async (ctx, _d, [id]) => (await cancelRun(ctx, id!), done), 202);
 body("agent-runs/:id/retry", empty, (ctx, _d, [id]) => jobs.retryRun(ctx, id!), 202);
+get("alerts", (ctx, { query }) => operations.listAlerts(ctx, query.status));
+body("alerts/:id/acknowledge", z.object({ reason: z.string().trim().max(500).optional() }), async (ctx, d, [id]) => (await operations.acknowledgeAlert(ctx, id!, d.reason), done));
+body("alerts/:id/resolve", z.object({ reason: z.string().trim().max(500).optional() }), async (ctx, d, [id]) => (await operations.resolveAlert(ctx, id!, d.reason), done));
+get("dead-letters", (ctx, { query }) => operations.listDeadLetters(ctx, query.status));
+body("dead-letters/:id/replay", empty, (ctx, _d, [id]) => operations.replayDeadLetter(ctx, id!), 202);
+body("dead-letters/:id/dismiss", operations.dismissDlqInput, async (ctx, d, [id]) => (await operations.dismissDeadLetter(ctx, id!, d.reason), done));
 body("system/outbound/pause", reason, async (ctx, d) => (await setOutboundPaused(ctx, true, d.reason), done));
 body("system/outbound/resume", reason, async (ctx, d) => (await setOutboundPaused(ctx, false, d.reason), done));
 body("users/invite", admin.inviteInput, (ctx, d) => admin.invite(ctx, d), 201);
@@ -154,18 +164,20 @@ function match(method: string, segments: string[]): { route: Route; params: stri
 }
 
 export async function handleApi(request: Request, segments: string[]): Promise<Response> {
-  const requestId = newRequestId();
-  try {
-    if (request.method !== "GET") assertSameOrigin(request);
-    const session = await resolveSession(request.headers, requestId);
-    const found = match(request.method, segments);
-    if (!found) throw notFound("Endpoint");
-    await rateLimit(`api:${session.ctx.userId}:${request.method === "GET" ? "read" : "write"}`, request.method === "GET" ? 240 : 90, 60);
-    const query = Object.fromEntries([...new URL(request.url).searchParams].filter(([, v]) => v !== ""));
-    const result = await found.route.handler(session.ctx, { request, params: found.params, query });
-    if (result instanceof Response) return result;
-    return json({ data: result, meta: { requestId } }, found.route.status, requestId);
-  } catch (error) {
-    return errorResponse(error, requestId);
-  }
+  const requestId = normalizeCorrelationId(request.headers.get("x-request-id"));
+  return withCorrelation(requestId, async () => {
+    try {
+      if (request.method !== "GET") assertSameOrigin(request);
+      const session = await resolveSession(request.headers, requestId);
+      const found = match(request.method, segments);
+      if (!found) throw notFound("Endpoint");
+      await rateLimit(`api:${session.ctx.userId}:${request.method === "GET" ? "read" : "write"}`, request.method === "GET" ? 240 : 90, 60);
+      const query = Object.fromEntries([...new URL(request.url).searchParams].filter(([, v]) => v !== ""));
+      const result = await found.route.handler(session.ctx, { request, params: found.params, query });
+      if (result instanceof Response) return result;
+      return json({ data: result, meta: { requestId } }, found.route.status, requestId);
+    } catch (error) {
+      return errorResponse(error, requestId);
+    }
+  });
 }
