@@ -428,6 +428,65 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
   tokenHash: text("token_hash").notNull().unique(), expiresAt: ts("expires_at").notNull(), usedAt: ts("used_at"), createdAt: createdAt(),
 }, (t) => [index("idx_pwd_reset_user").on(t.userId)]);
 
+/* ───── inbound, chat & unified inbox ───── */
+export type FormQuestion = { key: string; label: string; required: boolean; placeholder?: string };
+export const inboundForms = pgTable("inbound_forms", {
+  id: id(), organizationId: orgId(), slug: text("slug").notNull(), name: text("name").notNull(),
+  formType: text("form_type").notNull().default("contact_us"),
+  serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id, { onDelete: "set null" }),
+  marketCode: text("market_code").notNull().default("IN"),
+  questions: json<FormQuestion[]>("questions", "[]"),
+  active: boolean("active").notNull().default(true),
+  createdBy: userRef("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("uq_inbound_form_slug").on(t.organizationId, t.slug)]);
+
+export const inboundSubmissions = pgTable("inbound_submissions", {
+  id: id(), organizationId: orgId(), formId: uuid("form_id").references(() => inboundForms.id, { onDelete: "set null" }),
+  accountId: uuid("account_id").references(() => accounts.id, { onDelete: "set null" }),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  email: text("email").notNull(), fullName: text("full_name").notNull(), companyName: text("company_name").notNull(),
+  countryCode: text("country_code").notNull().default("IN"),
+  serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id, { onDelete: "set null" }),
+  urgency: text("urgency").notNull().default("normal"), timeline: text("timeline"),
+  answers: json<Obj>("answers", "{}"), consentGiven: boolean("consent_given").notNull().default(false),
+  consentText: text("consent_text"), score: integer("score").notNull().default(0),
+  routingOwnerId: userRef("routing_owner_id"), status: text("status").notNull().default("new"),
+  slaDueAt: ts("sla_due_at"), createdAt: createdAt(),
+}, (t) => [index("idx_inbound_sub_org").on(t.organizationId, t.status, t.createdAt)]);
+
+export const chatSessions = pgTable("chat_sessions", {
+  id: id(), organizationId: orgId(), sessionToken: text("session_token").notNull(),
+  visitorName: text("visitor_name"), visitorEmail: text("visitor_email"), companyName: text("company_name"),
+  serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id, { onDelete: "set null" }),
+  status: text("status").notNull().default("active"), handoffReason: text("handoff_reason"),
+  retentionExpiresAt: ts("retention_expires_at").notNull(),
+  createdAt: createdAt(), updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("uq_chat_session_token").on(t.organizationId, t.sessionToken), index("idx_chat_sessions_org").on(t.organizationId, t.status)]);
+
+export const chatMessages = pgTable("chat_messages", {
+  id: id(), organizationId: orgId(), sessionId: uuid("session_id").notNull().references(() => chatSessions.id, { onDelete: "cascade" }),
+  role: text("role").notNull(), content: text("content").notNull(),
+  citedAssetIds: json<string[]>("cited_asset_ids", "[]"),
+  createdAt: createdAt(),
+}, (t) => [index("idx_chat_msgs_session").on(t.organizationId, t.sessionId, t.createdAt)]);
+
+export const inboxThreads = pgTable("inbox_threads", {
+  id: id(), organizationId: orgId(), channel: text("channel").notNull(),
+  sourceType: text("source_type").notNull(), sourceId: uuid("source_id").notNull(),
+  accountId: uuid("account_id").references(() => accounts.id, { onDelete: "set null" }),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  subject: text("subject").notNull(), preview: text("preview").notNull(),
+  category: text("category").notNull().default("unknown"),
+  priority: text("priority").notNull().default("normal"),
+  assignedTo: userRef("assigned_to"), slaDueAt: ts("sla_due_at"),
+  status: text("status").notNull().default("open"), escalatedReason: text("escalated_reason"),
+  suggestedReply: text("suggested_reply"),
+  createdAt: createdAt(), updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("uq_inbox_source").on(t.organizationId, t.sourceType, t.sourceId),
+  index("idx_inbox_org_status").on(t.organizationId, t.status, t.createdAt),
+]);
+
 /* ───── sales ───── */
 export type SalesBrief = { summary: string; discoveryQuestions: string[]; serviceRelevance: string; nextAction: string; unknowns: string[]; evidenceIds: string[] };
 export const opportunities = pgTable("opportunities", {
@@ -435,8 +494,24 @@ export const opportunities = pgTable("opportunities", {
   serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id), sourceCampaignId: uuid("source_campaign_id").references(() => campaigns.id),
   sourceReplyId: uuid("source_reply_id").references(() => replies.id, { onDelete: "set null" }), name: text("name").notNull(), stage: stageEnum("stage").notNull().default("new"),
   estimatedValue: money("estimated_value"), currency: text("currency"), ownerUserId: userRef("owner_user_id"), brief: jsonb("brief").$type<SalesBrief>(),
+  externalCrmId: text("external_crm_id"), problemStatement: text("problem_statement"), nextStep: text("next_step"),
+  expectedCloseDate: ts("expected_close_date"), probability: integer("probability"),
   acceptedAt: ts("accepted_at"), closedAt: ts("closed_at"), lossReason: text("loss_reason"), createdAt: createdAt(), updatedAt: updatedAt(),
 }, (t) => [index("idx_opportunities_org_stage").on(t.organizationId, t.stage), uniqueIndex("uq_opp_reply").on(t.organizationId, t.sourceReplyId)]);
+export const opportunityNotes = pgTable("opportunity_notes", {
+  id: id(), organizationId: orgId(), opportunityId: uuid("opportunity_id").notNull().references(() => opportunities.id, { onDelete: "cascade" }),
+  body: text("body").notNull(), createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [index("idx_opp_notes_opp").on(t.organizationId, t.opportunityId, t.createdAt)]);
+export const opportunityTasks = pgTable("opportunity_tasks", {
+  id: id(), organizationId: orgId(), opportunityId: uuid("opportunity_id").notNull().references(() => opportunities.id, { onDelete: "cascade" }),
+  title: text("title").notNull(), dueAt: ts("due_at"), status: text("status").notNull().default("open"),
+  assignedTo: userRef("assigned_to"), completedAt: ts("completed_at"), createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [index("idx_opp_tasks_opp").on(t.organizationId, t.opportunityId, t.status)]);
+export const opportunityStageHistory = pgTable("opportunity_stage_history", {
+  id: id(), organizationId: orgId(), opportunityId: uuid("opportunity_id").notNull().references(() => opportunities.id, { onDelete: "cascade" }),
+  fromStage: text("from_stage"), toStage: text("to_stage").notNull(), reason: text("reason").notNull(),
+  changedBy: userRef("changed_by"), createdAt: createdAt(),
+}, (t) => [index("idx_opp_stage_hist").on(t.organizationId, t.opportunityId, t.createdAt)]);
 export const meetings = pgTable("meetings", {
   id: id(), organizationId: orgId(), opportunityId: uuid("opportunity_id").references(() => opportunities.id, { onDelete: "set null" }),
   accountId: uuid("account_id").notNull().references(() => accounts.id), contactId: uuid("contact_id").references(() => contacts.id),

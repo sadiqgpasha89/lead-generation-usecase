@@ -1,10 +1,14 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { accounts, campaigns, contacts, meetings, opportunities, outreachMessages, replies, serviceOfferings, signalEvidence, stageEnum, users } from "@/db/schema";
+import {
+  accounts, campaigns, contacts, meetings, opportunities, opportunityNotes, opportunityStageHistory,
+  opportunityTasks, outreachMessages, replies, serviceOfferings, signalEvidence, stageEnum, users,
+} from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { conflict, invalid, notFound } from "@/lib/errors";
 import { audit } from "@/modules/audit/service";
 import { authorize, can, type Ctx } from "@/modules/governance/permissions";
+import { searchKnowledgeBase } from "@/modules/knowledge/rag";
 import { scoreAccount } from "@/modules/scoring/service";
 
 export type Stage = (typeof stageEnum.enumValues)[number];
@@ -41,7 +45,16 @@ export async function getOpportunity(ctx: Ctx, id: string) {
     const meetingRows = await tx.select().from(meetings).where(and(eq(meetings.organizationId, org), eq(meetings.opportunityId, id))).orderBy(asc(meetings.startsAt));
     const ids = row.opportunity.brief?.evidenceIds ?? [];
     const evidence = (await tx.select().from(signalEvidence).where(eq(signalEvidence.organizationId, org))).filter((e) => ids.includes(e.id));
-    return { ...row, history, replies: replyRows, meetings: meetingRows, evidence };
+    const notes = await tx.select({ note: opportunityNotes, author: users.displayName }).from(opportunityNotes)
+      .leftJoin(users, eq(users.id, opportunityNotes.createdBy))
+      .where(and(eq(opportunityNotes.organizationId, org), eq(opportunityNotes.opportunityId, id))).orderBy(desc(opportunityNotes.createdAt));
+    const tasks = await tx.select({ task: opportunityTasks, assignee: users.displayName }).from(opportunityTasks)
+      .leftJoin(users, eq(users.id, opportunityTasks.assignedTo))
+      .where(and(eq(opportunityTasks.organizationId, org), eq(opportunityTasks.opportunityId, id))).orderBy(asc(opportunityTasks.status), asc(opportunityTasks.dueAt));
+    const stageHistory = await tx.select({ entry: opportunityStageHistory, actor: users.displayName }).from(opportunityStageHistory)
+      .leftJoin(users, eq(users.id, opportunityStageHistory.changedBy))
+      .where(and(eq(opportunityStageHistory.organizationId, org), eq(opportunityStageHistory.opportunityId, id))).orderBy(desc(opportunityStageHistory.createdAt));
+    return { ...row, history, replies: replyRows, meetings: meetingRows, evidence, notes, tasks, stageHistory };
   });
 }
 
@@ -57,6 +70,9 @@ export async function changeStage(ctx: Ctx, id: string, input: z.infer<typeof st
       stage: input.stage, ownerUserId: o.ownerUserId ?? ctx.userId, acceptedAt: input.stage === "sales_accepted" ? new Date() : o.acceptedAt,
       closedAt: input.stage === "won" || input.stage === "lost" ? new Date() : null, lossReason: input.stage === "lost" ? input.reason : o.lossReason,
     }).where(eq(opportunities.id, id));
+    await tx.insert(opportunityStageHistory).values({
+      organizationId: ctx.organizationId, opportunityId: id, fromStage: o.stage, toStage: input.stage, reason: input.reason, changedBy: ctx.userId,
+    });
     await audit(tx, ctx, { action: "sales.stage_changed", objectType: "opportunity", objectId: id, reason: input.reason, details: { from: o.stage, to: input.stage } });
   });
 }
@@ -101,4 +117,66 @@ export async function listMeetings(ctx: Ctx) {
     tx.select({ meeting: meetings, accountName: accounts.legalName, contactName: contacts.fullName, owner: users.displayName }).from(meetings)
       .innerJoin(accounts, eq(accounts.id, meetings.accountId)).leftJoin(contacts, eq(contacts.id, meetings.contactId)).leftJoin(users, eq(users.id, meetings.ownerUserId))
       .where(eq(meetings.organizationId, ctx.organizationId)).orderBy(asc(meetings.startsAt)).limit(200));
+}
+
+export const noteInput = z.object({ body: z.string().trim().min(2).max(2000) });
+export async function addOpportunityNote(ctx: Ctx, opportunityId: string, input: z.infer<typeof noteInput>) {
+  authorize(ctx, "sales:write");
+  return withTenant(ctx.organizationId, async (tx) => {
+    const [o] = await tx.select({ id: opportunities.id }).from(opportunities).where(and(eq(opportunities.organizationId, ctx.organizationId), eq(opportunities.id, opportunityId)));
+    if (!o) throw notFound("Opportunity");
+    const [row] = await tx.insert(opportunityNotes).values({ organizationId: ctx.organizationId, opportunityId, body: input.body, createdBy: ctx.userId }).returning();
+    await audit(tx, ctx, { action: "sales.note_added", objectType: "opportunity", objectId: opportunityId });
+    return row!;
+  });
+}
+
+export const taskInput = z.object({ title: z.string().trim().min(2).max(200), dueAt: z.iso.datetime({ offset: true }).optional() });
+export async function createOpportunityTask(ctx: Ctx, opportunityId: string, input: z.infer<typeof taskInput>) {
+  authorize(ctx, "sales:write");
+  return withTenant(ctx.organizationId, async (tx) => {
+    const [o] = await tx.select({ id: opportunities.id }).from(opportunities).where(and(eq(opportunities.organizationId, ctx.organizationId), eq(opportunities.id, opportunityId)));
+    if (!o) throw notFound("Opportunity");
+    const [row] = await tx.insert(opportunityTasks).values({
+      organizationId: ctx.organizationId, opportunityId, title: input.title, dueAt: input.dueAt ? new Date(input.dueAt) : null, assignedTo: ctx.userId, createdBy: ctx.userId,
+    }).returning();
+    await audit(tx, ctx, { action: "sales.task_created", objectType: "opportunity", objectId: opportunityId });
+    return row!;
+  });
+}
+
+export async function completeOpportunityTask(ctx: Ctx, taskId: string): Promise<void> {
+  authorize(ctx, "sales:write");
+  await withTenant(ctx.organizationId, async (tx) => {
+    const rows = await tx.update(opportunityTasks).set({ status: "completed", completedAt: new Date() })
+      .where(and(eq(opportunityTasks.organizationId, ctx.organizationId), eq(opportunityTasks.id, taskId))).returning({ id: opportunityTasks.id, opportunityId: opportunityTasks.opportunityId });
+    if (!rows.length) throw notFound("Task");
+    await audit(tx, ctx, { action: "sales.task_completed", objectType: "opportunity", objectId: rows[0]!.opportunityId, details: { taskId } });
+  });
+}
+
+export async function generateSalesCopilot(ctx: Ctx, opportunityId: string) {
+  authorize(ctx, "sales:write");
+  const detail = await getOpportunity(ctx, opportunityId);
+  const kb = await searchKnowledgeBase(ctx, {
+    query: `${detail.serviceName ?? ""} ${detail.accountName} discovery objection`,
+    serviceOfferingId: detail.opportunity.serviceOfferingId ?? undefined,
+    approvedOnly: true,
+    limit: 3,
+  });
+  return {
+    meetingPrep: `Prepare discovery session for ${detail.accountName} (${detail.serviceName ?? "General"} · stage: ${detail.opportunity.stage}).`,
+    discoveryQuestions: detail.opportunity.brief?.discoveryQuestions ?? [
+      `What business priorities are driving ${detail.serviceName ?? "this initiative"} at ${detail.accountName}?`,
+      "What technical systems and timelines are currently in scope?",
+      "Who else on the buying committee should join the technical review?",
+    ],
+    proposalOutline: [
+      `1. Context & Evidence Summary (${detail.evidence.length} cited signal evidence item(s))`,
+      `2. Proposed ${detail.serviceName ?? "Service"} Approach (grounded in ${kb.length} approved KB reference(s))`,
+      "3. Phased Delivery Governance & Open Commercial Assumptions (requires human pricing confirmation)",
+    ],
+    kbReferences: kb.map((k) => ({ title: k.title, assetType: k.assetType })),
+    humanConfirmationRequired: "Human confirmation is mandatory for commercial commitments, pricing, negotiation, and sending proposals.",
+  };
 }

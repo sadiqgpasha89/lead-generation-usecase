@@ -1,19 +1,41 @@
 import Link from "next/link";
-import { Badge, Card, Empty, human, PageHeader } from "@/components/ui";
+import { Badge, Card, dateTime, Empty, human, PageHeader, Status, Table } from "@/components/ui";
 import { stageEnum } from "@/db/schema";
-import { load, pageSession } from "@/lib/page";
+import { flatParams, load, pageSession, type SearchParams } from "@/lib/page";
 import { listOpportunities } from "@/modules/sales/service";
 
 export const metadata = { title: "Sales Pipeline" };
 
-export default async function Pipeline() {
+export default async function Pipeline({ searchParams }: { searchParams: SearchParams }) {
   const { ctx } = await pageSession();
+  const p = await flatParams(searchParams);
+  const view = p.view === "table" ? "table" : "kanban";
   const rows = await load(listOpportunities(ctx));
   const stages = stageEnum.enumValues.filter((s) => s !== "new" || rows.some((r) => r.opportunity.stage === s));
   return (
     <>
-      <PageHeader title="Sales pipeline" description="Qualified interest handed to sales. Values are only what a salesperson enters." />
-      {!rows.length ? <Empty>Positive replies create opportunities here.</Empty> : (
+      <PageHeader title="Sales pipeline" description="Qualified interest handed to sales. Values are only what a salesperson enters.">
+        <Link className={`btn btn-sm ${view === "kanban" ? "btn-primary" : ""}`} href="/app/sales/pipeline?view=kanban">Kanban</Link>
+        <Link className={`btn btn-sm ${view === "table" ? "btn-primary" : ""}`} href="/app/sales/pipeline?view=table">Table</Link>
+      </PageHeader>
+      {!rows.length ? <Empty>Positive replies create opportunities here.</Empty> : view === "table" ? (
+        <Card>
+          <Table
+            caption="Pipeline table"
+            head={["Opportunity", "Account", "Service", "Stage", "Owner", "Value", "CRM", "Updated"]}
+            rows={rows.map((r) => [
+              <Link key="o" className="link font-medium" href={`/app/sales/opportunities/${r.opportunity.id}`}>{r.opportunity.name}</Link>,
+              r.accountName,
+              r.serviceName ?? "—",
+              <Status key="s" value={r.opportunity.stage} />,
+              r.owner ?? "Unassigned",
+              r.opportunity.estimatedValue !== null ? `${r.opportunity.currency} ${r.opportunity.estimatedValue.toLocaleString("en-IN")}` : "—",
+              r.opportunity.externalCrmId ?? "Not synced",
+              dateTime(r.opportunity.updatedAt),
+            ])}
+          />
+        </Card>
+      ) : (
         <div className="flex gap-3 overflow-x-auto pb-2" tabIndex={0} role="region" aria-label="Pipeline board">
           {stages.map((stage) => {
             const items = rows.filter((r) => r.opportunity.stage === stage);
