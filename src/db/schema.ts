@@ -111,12 +111,25 @@ export const icpProfiles = pgTable("icp_profiles", {
   createdBy: userRef("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
 }, (t) => [uniqueIndex("uq_icp_name").on(t.organizationId, t.serviceOfferingId, t.name)]);
 export type ScoringWeights = { serviceFit: number; industryFit: number; buyingSignals: number; personaFit: number; dataConfidence: number; engagement: number };
+export type ScoringWeightsV2 = {
+  icpFit: number;
+  serviceFit: number;
+  signalStrength: number;
+  signalFreshness: number;
+  personaFit: number;
+  engagement: number;
+  dataConfidence: number;
+  timingReadiness: number;
+};
+export type ScoreThresholds = { priority: number; qualified: number; nurture: number };
+export type ScoringConfig = { weights: ScoringWeightsV2; thresholds: ScoreThresholds };
 export const icpVersions = pgTable("icp_profile_versions", {
   id: id(), organizationId: orgId(), icpProfileId: uuid("icp_profile_id").notNull().references(() => icpProfiles.id, { onDelete: "cascade" }),
   version: integer("version").notNull(), markets: json<string[]>("markets", "[]"), industries: json<string[]>("industries", "[]"),
   employeeBands: json<string[]>("employee_bands", "[]"), personas: json<string[]>("personas", "[]"),
   technologyIndicators: json<string[]>("technology_indicators", "[]"), signalCategories: json<string[]>("signal_categories", "[]"),
   exclusions: json<string[]>("exclusions", "[]"), scoringWeights: jsonb("scoring_weights").$type<ScoringWeights>().notNull(),
+  scoringConfig: jsonb("scoring_config").$type<ScoringConfig>(),
   createdBy: userRef("created_by"), approvedBy: userRef("approved_by"), approvedAt: ts("approved_at"), createdAt: createdAt(),
 }, (t) => [uniqueIndex("uq_icp_version").on(t.icpProfileId, t.version)]);
 
@@ -190,7 +203,7 @@ export const signalEvidence = pgTable("signal_evidence", {
   publishedAt: ts("published_at"), retrievedAt: ts("retrieved_at").notNull().defaultNow(), shortSummary: text("short_summary").notNull(),
   confidence: ratio("confidence").notNull(), usageNote: text("usage_note"), createdAt: createdAt(),
 }, (t) => [index("idx_evidence_signal").on(t.organizationId, t.signalId)]);
-export type ScoreDimension = { key: keyof ScoringWeights; label: string; points: number; max: number; explanation: string; evidenceIds: string[] };
+export type ScoreDimension = { key: keyof ScoringWeights | keyof ScoringWeightsV2; label: string; points: number; max: number; explanation: string; evidenceIds: string[] };
 export const scoreSnapshots = pgTable("lead_score_snapshots", {
   id: id(), organizationId: orgId(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
   contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }), icpVersionId: uuid("icp_profile_version_id").notNull().references(() => icpVersions.id),
@@ -199,6 +212,81 @@ export const scoreSnapshots = pgTable("lead_score_snapshots", {
   explanation: text("explanation").notNull(), evidenceIds: json<string[]>("evidence_ids", "[]"), inputHash: text("input_hash").notNull(),
   isLatest: boolean("is_latest").notNull().default(true), createdAt: createdAt(),
 }, (t) => [index("idx_scores_latest").on(t.organizationId, t.isLatest, t.totalScore), index("idx_scores_account").on(t.organizationId, t.accountId, t.createdAt)]);
+export const scoreOverrides = pgTable("score_overrides", {
+  id: id(), organizationId: orgId(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  snapshotId: uuid("snapshot_id").references(() => scoreSnapshots.id, { onDelete: "set null" }),
+  previousScore: integer("previous_score"), overrideScore: integer("override_score").notNull(),
+  previousLabel: text("previous_label"), overrideLabel: text("override_label").notNull(),
+  disqualificationReason: text("disqualification_reason"), reason: text("reason").notNull(),
+  overriddenBy: userRef("overridden_by"), createdAt: createdAt(),
+}, (t) => [index("idx_score_overrides_account").on(t.organizationId, t.accountId, t.createdAt)]);
+
+export const BUYING_COMMITTEE_ROLES = [
+  "economic_buyer", "technical_buyer", "business_owner", "champion", "influencer", "procurement_legal", "operational_stakeholder",
+] as const;
+export const buyingCommitteeMembers = pgTable("buying_committee_members", {
+  id: id(), organizationId: orgId(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  role: text("role").notNull(), status: text("status").notNull().default("identified"),
+  confidence: ratio("confidence").notNull().default(0.5), evidence: text("evidence"), notes: text("notes"),
+  createdBy: userRef("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+}, (t) => [
+  index("idx_committee_account").on(t.organizationId, t.accountId),
+  uniqueIndex("uq_committee_account_contact_role").on(t.organizationId, t.accountId, t.contactId, t.role),
+]);
+
+export type DiscoveryCriteria = {
+  markets: string[];
+  industries: string[];
+  employeeBands: string[];
+  technologies: string[];
+  signalCategories: string[];
+  keywords: string[];
+  excludeDomains: string[];
+  excludeExisting: boolean;
+  limit: number;
+};
+export type DiscoveredAccountItem = {
+  ref: string;
+  legalName: string;
+  domain: string;
+  countryCode: string;
+  industry: string;
+  employeeBand: string;
+  technologies: string[];
+  provider: string;
+  sourceUrl: string;
+  retrievedAt: string;
+  confidence: number;
+  missingFields: string[];
+  duplicateStatus: "new" | "existing_domain" | "possible_name_match";
+  existingAccountId?: string;
+  importedAccountId?: string;
+};
+export const discoverySearches = pgTable("discovery_searches", {
+  id: id(), organizationId: orgId(), name: text("name").notNull(),
+  naturalLanguagePrompt: text("natural_language_prompt"),
+  icpProfileId: uuid("icp_profile_id").references(() => icpProfiles.id, { onDelete: "set null" }),
+  criteria: jsonb("criteria").$type<DiscoveryCriteria>().notNull(),
+  scheduleCron: text("schedule_cron"), lastRunAt: ts("last_run_at"),
+  createdBy: userRef("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+}, (t) => [index("idx_discovery_searches_org").on(t.organizationId, t.createdAt)]);
+export const discoveryRuns = pgTable("discovery_runs", {
+  id: id(), organizationId: orgId(), searchId: uuid("search_id").references(() => discoverySearches.id, { onDelete: "set null" }),
+  icpVersionId: uuid("icp_profile_version_id").references(() => icpVersions.id, { onDelete: "set null" }),
+  criteria: jsonb("criteria").$type<DiscoveryCriteria>().notNull(),
+  status: text("status").notNull().default("queued"),
+  providersUsed: json<string[]>("providers_used", "[]"),
+  providerErrors: json<{ provider: string; error: string }[]>("provider_errors", "[]"),
+  estimatedCostUsd: money("estimated_cost_usd", 4).notNull().default(0),
+  totalFound: integer("total_found").notNull().default(0),
+  insertedCount: integer("inserted_count").notNull().default(0),
+  duplicateCount: integer("duplicate_count").notNull().default(0),
+  reviewCount: integer("review_count").notNull().default(0),
+  results: json<DiscoveredAccountItem[]>("results", "[]"),
+  startedAt: ts("started_at"), finishedAt: ts("finished_at"),
+  createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [index("idx_discovery_runs_org").on(t.organizationId, t.createdAt)]);
 
 /* ───── campaigns, content, approvals ───── */
 export type ChannelConfig = {

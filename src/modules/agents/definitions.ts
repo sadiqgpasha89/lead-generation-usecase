@@ -162,3 +162,42 @@ export const salesAgent = define({
 });
 
 export const AGENTS = [researchAgent, signalAgent, contentAgent, replyAgent, salesAgent] as const;
+
+/* A14 natural-language discovery query translator */
+export const discoveryFilterAgent = define({
+  id: "A14-discovery-filter", name: "Discovery Filter Assistant", version: "1.0.0", promptVersion: "discovery-filter-v1",
+  purpose: "Translate a natural-language prospect search into editable structured discovery filters.",
+  input: z.object({ prompt: text(800), knownMarkets: z.array(z.string()), knownIndustries: z.array(z.string()), knownTechnologies: z.array(z.string()) }),
+  output: z.object({
+    markets: z.array(z.string().length(2)).max(10),
+    industries: z.array(text(80)).max(15),
+    employeeBands: z.array(text(40)).max(10),
+    technologies: z.array(text(60)).max(15),
+    signalCategories: z.array(z.enum(SIGNAL_TYPES)).max(9),
+    keywords: z.array(text(60)).max(10),
+  }),
+  reads: ["user natural-language query", "supported filter options"],
+  forbidden: ["fabricate companies or contacts", "bypass suppression or exclusion filters"],
+  maxTokens: 1200, timeoutMs: 30_000, failurePolicy: "Falls back to user manual editing if invalid.",
+  system: "Extract structured B2B company search filters from the user's description. Map countries to 2-letter ISO codes (India=IN, UAE=AE, Saudi Arabia=SA, UK=GB, US=US).",
+  offline: (i) => {
+    const p = i.prompt.toLowerCase();
+    const marketMap: [RegExp, string][] = [[/\bindia\b|\bin\b/, "IN"], [/\buae\b|\bdubai\b|\babu dhabi\b|\bemirates\b/, "AE"], [/\bsaudi\b|\bksa\b|\bsa\b/, "SA"], [/\buk\b|\bunited kingdom\b|\bbritain\b/, "GB"], [/\bus\b|\bunited states\b|\busa\b/, "US"]];
+    const markets = marketMap.filter(([re]) => re.test(p)).map(([, code]) => code);
+    const industries = i.knownIndustries.filter((ind) => p.includes(ind.toLowerCase()));
+    const technologies = i.knownTechnologies.filter((tech) => p.includes(tech.toLowerCase()));
+    const bands: string[] = [];
+    if (/mid[- ]?market|501|1000/.test(p)) bands.push("501-1000", "1001-5000");
+    if (/enterprise|large|5000|10000/.test(p)) bands.push("5001-10000", "10001+");
+    if (/small|growth|201|500/.test(p)) bands.push("201-500");
+    const signalCategories = SIGNAL_TYPES.filter((s) => p.includes(s.replaceAll("_", " ")) || (s === "cloud_migration" && p.includes("cloud")) || (s === "hiring" && p.includes("hiring")));
+    return {
+      markets: markets.length ? markets : [],
+      industries,
+      employeeBands: [...new Set(bands)],
+      technologies,
+      signalCategories,
+      keywords: [],
+    };
+  },
+});

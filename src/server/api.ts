@@ -12,8 +12,10 @@ import { analyticsQuery, exportAnalytics } from "@/modules/analytics/service";
 import { resolveSession } from "@/modules/auth/context";
 import * as campaigns from "@/modules/campaigns/service";
 import * as catalogue from "@/modules/catalogue/service";
+import * as committee from "@/modules/accounts/committee";
 import * as contacts from "@/modules/contacts/service";
 import * as content from "@/modules/content/service";
+import * as discovery from "@/modules/discovery/service";
 import { setOutboundPaused } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } from "@/modules/governance/suppression";
@@ -24,7 +26,7 @@ import { simulateInput, simulateProviderEvent } from "@/modules/outreach/simulat
 import { REPLY_CATEGORIES } from "@/modules/agents/definitions";
 import { reviewReply } from "@/modules/replies/service";
 import * as sales from "@/modules/sales/service";
-import { rescoreAll } from "@/modules/scoring/service";
+import { listScoreOverrides, overrideAccountScore, overrideScoreInput, rescoreAll } from "@/modules/scoring/service";
 import * as signals from "@/modules/signals/service";
 import * as jobs from "@/workflows/jobs";
 import { startOutreach } from "@/workflows/launch";
@@ -54,8 +56,24 @@ body("accounts", accounts.accountInput, (ctx, d) => accounts.createAccount(ctx, 
 body("accounts/import", z.object({ csv: z.string().min(1).max(1_000_000), commit: z.boolean().default(false) }), (ctx, d) => accounts.importAccounts(ctx, d.csv, d.commit));
 body("accounts/:id/status", z.object({ status: z.enum(accountStatusEnum.enumValues), reason: reason.shape.reason }), async (ctx, d, [id]) => (await accounts.setAccountStatus(ctx, id!, d.status, d.reason), done));
 body("accounts/:id/research", empty, (ctx, _d, [id]) => jobs.requestResearch(ctx, id!), 202);
+get("accounts/:id/committee", (ctx, { params }) => committee.getBuyingCommittee(ctx, params[0]!));
+body("accounts/:id/committee", committee.committeeMemberInput, (ctx, d, [id]) => committee.upsertCommitteeMember(ctx, id!, d), 201);
+body("committee/:id/remove", empty, async (ctx, _d, [id]) => (await committee.removeCommitteeMember(ctx, id!), done));
+get("accounts/:id/score/overrides", (ctx, { params }) => listScoreOverrides(ctx, params[0]!));
+body("accounts/:id/score/override", overrideScoreInput, async (ctx, d, [id]) => (await overrideAccountScore(ctx, id!, d), done));
 body("duplicates/:id", z.object({ decision: z.enum(["keep_separate", "same_company"]) }), async (ctx, d, [id]) => (await accounts.resolveDuplicate(ctx, id!, d.decision), done));
 body("scores/recalculate", empty, (ctx) => rescoreAll(ctx));
+
+/* discovery hub */
+body("discovery/translate", z.object({ prompt: z.string().trim().min(3).max(800) }), (ctx, d) => discovery.translateNaturalLanguageDiscovery(ctx, d.prompt));
+body("discovery/preview", discovery.discoveryCriteriaSchema, (ctx, d) => { authorize(ctx, "data:read"); return Promise.resolve(discovery.previewDiscoveryExecution(d)); });
+get("discovery/searches", (ctx) => discovery.listDiscoverySearches(ctx));
+body("discovery/searches", discovery.saveSearchInput, (ctx, d) => discovery.saveDiscoverySearch(ctx, d), 201);
+get("discovery/runs", (ctx) => discovery.listDiscoveryRuns(ctx));
+body("discovery/runs", discovery.discoveryRunInput, (ctx, d) => discovery.executeDiscovery(ctx, d), 201);
+get("discovery/runs/:id", (ctx, { params }) => discovery.getDiscoveryRun(ctx, params[0]!));
+body("discovery/runs/:id/import", z.object({ refs: z.array(z.string().min(1)).max(100) }), (ctx, d, [id]) => discovery.importDiscoveryRunSelection(ctx, id!, d.refs));
+body("discovery/runs/:id/cancel", empty, async (ctx, _d, [id]) => (await discovery.cancelDiscoveryRun(ctx, id!), done));
 
 /* contacts, signals, suppression */
 get("contacts", (ctx, { query }) => contacts.listContacts(ctx, contacts.contactQuery.parse(query)));

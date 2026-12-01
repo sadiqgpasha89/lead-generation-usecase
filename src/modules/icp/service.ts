@@ -5,12 +5,22 @@ import { withTenant, type Tx } from "@/db/tenant";
 import { conflict, invalid, notFound } from "@/lib/errors";
 import { audit } from "@/modules/audit/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
-import { DEFAULT_WEIGHTS, weightsAreValid } from "@/modules/scoring/engine";
+import { DEFAULT_THRESHOLDS, DEFAULT_WEIGHTS, DEFAULT_WEIGHTS_V2, thresholdsAreValid, weightsAreValid, weightsV2AreValid } from "@/modules/scoring/engine";
 
 const list = z.array(z.string().trim().min(1).max(120)).max(40).default([]);
 const points = z.coerce.number().int().min(0).max(100);
 export const weightsSchema = z.object({ serviceFit: points, industryFit: points, buyingSignals: points, personaFit: points, dataConfidence: points, engagement: points })
   .refine(weightsAreValid, "Score weights must total 100.");
+export const weightsV2Schema = z.object({
+  icpFit: points, serviceFit: points, signalStrength: points, signalFreshness: points,
+  personaFit: points, engagement: points, dataConfidence: points, timingReadiness: points,
+}).refine(weightsV2AreValid, "8-dimension score weights must total 100.");
+export const thresholdsSchema = z.object({ priority: points, qualified: points, nurture: points })
+  .refine(thresholdsAreValid, "Thresholds must satisfy 1 <= nurture < qualified < priority <= 100.");
+export const scoringConfigSchema = z.object({
+  weights: weightsV2Schema.default(DEFAULT_WEIGHTS_V2),
+  thresholds: thresholdsSchema.default(DEFAULT_THRESHOLDS),
+});
 
 export const icpInput = z.object({
   name: z.string().trim().min(3).max(120),
@@ -18,6 +28,7 @@ export const icpInput = z.object({
   markets: z.array(z.string().trim().toUpperCase().length(2)).max(40).default([]),
   industries: list, employeeBands: list, personas: list, technologyIndicators: list, signalCategories: list, exclusions: list,
   scoringWeights: weightsSchema.default(DEFAULT_WEIGHTS),
+  scoringConfig: scoringConfigSchema.optional(),
 });
 export type IcpInput = z.infer<typeof icpInput>;
 

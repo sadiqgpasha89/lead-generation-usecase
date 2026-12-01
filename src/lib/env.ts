@@ -18,6 +18,8 @@ const schema = z.object({
   LLM_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(5),
   EMAIL_PROVIDER: z.enum(["mock"]).default("mock"),
   OUTBOUND_ENABLED: bool.default(false),
+  DATA_PROVIDER_URL: optional,
+  DATA_PROVIDER_API_KEY: optional,
   WORKFLOW_MODE: z.enum(["durable", "inline", "await"]).default("durable"),
   CRON_SECRET: optional,
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).default("info"),
