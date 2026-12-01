@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  accountContacts, accounts, agentRuns, campaigns, contacts, meetings, opportunities, outreachMessages, replies, scoreSnapshots, serviceOfferings, signals, users,
+  accountContacts, accounts, agentRuns, campaignExperiments, campaigns, contacts, meetings, opportunities, outreachMessages, replies, scoreSnapshots, serviceOfferings, signals, users,
 } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { toCsv } from "@/lib/csv";
@@ -67,11 +67,22 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     const reviewed = signalRows.filter((s) => ["accepted", "rejected", "dismissed"].includes(s.status));
     const services = await tx.select({ id: serviceOfferings.id, name: serviceOfferings.name }).from(serviceOfferings).where(eq(serviceOfferings.organizationId, org));
     const owners = await tx.select({ id: users.id, name: users.displayName }).from(users);
+    const experiments = await tx.select().from(campaignExperiments).where(eq(campaignExperiments.organizationId, org)).limit(25);
+    const wonOpps = opps.filter((o) => o.stage === "won").length;
+    const sqlOpps = opps.filter((o) => ["sql", "discovery", "proposal", "negotiation", "won"].includes(o.stage)).length;
+    const conversion = {
+      discoveredToQualified: cohort.length ? qualified.length / cohort.length : null,
+      qualifiedToOpportunity: qualified.length ? opps.length / qualified.length : null,
+      opportunityToSql: opps.length ? sqlOpps / opps.length : null,
+      opportunityToWin: opps.length ? wonOpps / opps.length : null,
+    };
     return {
       values: {
         discovered: cohort.length, qualified: qualified.length, contacts: usableContacts.size, delivered: delivered.length, positive: positive.length,
         meetings: meetingRows.length, opportunities: opps.length,
       },
+      conversion,
+      experiments,
       pipeline: Object.keys(pipeline).length ? pipeline : null,
       activeCampaigns: selected.filter((c) => c.status === "active").length,
       quality: {

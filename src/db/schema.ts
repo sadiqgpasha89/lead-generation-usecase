@@ -569,3 +569,26 @@ export const deadLetterJobs = pgTable("dead_letter_jobs", {
   uniqueIndex("uq_dlq_org_key").on(t.organizationId, t.jobType, t.jobKey),
   index("idx_dlq_org_status").on(t.organizationId, t.status, t.createdAt),
 ]);
+
+export const attributionTouches = pgTable("attribution_touches", {
+  id: id(), organizationId: orgId(), idempotencyKey: text("idempotency_key").notNull(),
+  accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  campaignId: uuid("campaign_id").references(() => campaigns.id, { onDelete: "set null" }),
+  signalId: uuid("signal_id").references(() => signals.id, { onDelete: "set null" }),
+  opportunityId: uuid("opportunity_id").references(() => opportunities.id, { onDelete: "set null" }),
+  touchType: text("touch_type").notNull(), channel: text("channel").notNull(), sourceName: text("source_name").notNull(),
+  occurredAt: ts("occurred_at").notNull(), metadata: json<Obj>("metadata", "{}"), createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("uq_attribution_touch_idem").on(t.organizationId, t.idempotencyKey),
+  index("idx_attribution_account").on(t.organizationId, t.accountId, t.occurredAt),
+]);
+
+export const agentEvaluations = pgTable("agent_evaluations", {
+  id: id(), organizationId: orgId(), agentId: text("agent_id").notNull(),
+  promptVersion: text("prompt_version").notNull(), model: text("model").notNull(),
+  datasetName: text("dataset_name").notNull(), sampleCount: integer("sample_count").notNull(),
+  passCount: integer("pass_count").notNull(), groundednessScore: ratio("groundedness_score").notNull(),
+  schemaValidityRate: ratio("schema_validity_rate").notNull(), avgLatencyMs: integer("avg_latency_ms").notNull().default(0),
+  notes: text("notes"), evaluatedBy: userRef("evaluated_by"), createdAt: createdAt(),
+}, (t) => [index("idx_agent_evals_org").on(t.organizationId, t.agentId, t.createdAt)]);
