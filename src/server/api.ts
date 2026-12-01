@@ -20,8 +20,11 @@ import { setOutboundPaused } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } from "@/modules/governance/suppression";
 import * as icp from "@/modules/icp/service";
+import * as inbound from "@/modules/inbound/service";
+import * as inbox from "@/modules/inbox/service";
 import * as journeys from "@/modules/campaigns/journeys";
 import * as knowledgeRag from "@/modules/knowledge/rag";
+import { syncOpportunityToCrm } from "@/modules/integrations/crm";
 import * as operations from "@/modules/operations/service";
 import { processCampaign, retryMessage } from "@/modules/outreach/service";
 import { simulateInput, simulateProviderEvent } from "@/modules/outreach/simulator";
@@ -153,7 +156,25 @@ body("replies/:id/review", z.object({ category: z.enum(REPLY_CATEGORIES) }), asy
 /* sales */
 body("opportunities/:id/stage", sales.stageInput, async (ctx, d, [id]) => (await sales.changeStage(ctx, id!, d), done));
 body("opportunities/:id/value", sales.valueInput, async (ctx, d, [id]) => (await sales.setValue(ctx, id!, d), done));
+body("opportunities/:id/notes", sales.noteInput, (ctx, d, [id]) => sales.addOpportunityNote(ctx, id!, d), 201);
+body("opportunities/:id/tasks", sales.taskInput, (ctx, d, [id]) => sales.createOpportunityTask(ctx, id!, d), 201);
+body("tasks/:id/complete", empty, async (ctx, _d, [id]) => (await sales.completeOpportunityTask(ctx, id!), done));
+body("opportunities/:id/copilot", empty, (ctx, _d, [id]) => sales.generateSalesCopilot(ctx, id!));
+body("opportunities/:id/crm-sync", empty, (ctx, _d, [id]) => syncOpportunityToCrm(ctx, id!));
 body("meetings", sales.meetingInput, (ctx, d) => sales.createMeeting(ctx, d), 201);
+
+/* inbound, chat & unified inbox */
+get("inbound/forms", (ctx) => inbound.listInboundForms(ctx));
+body("inbound/forms", inbound.formCreateInput, (ctx, d) => inbound.createInboundForm(ctx, d), 201);
+get("inbound/submissions", (ctx) => inbound.listInboundSubmissions(ctx));
+body("inbound/submissions", inbound.inboundSubmitInput, (ctx, d) => inbound.submitInboundLead(ctx.organizationId, d), 201);
+get("chat/sessions", (ctx) => inbound.listChatSessions(ctx));
+body("chat/turn", inbound.chatTurnInput, (ctx, d) => inbound.processChatTurn(ctx, d));
+body("chat/sessions/:id/delete", empty, async (ctx, _d, [id]) => (await inbound.deleteChatSession(ctx, id!), done));
+get("inbox", (ctx, { query }) => inbox.listInboxThreads(ctx, query));
+body("inbox/:id/update", inbox.inboxActionInput, async (ctx, d, [id]) => (await inbox.updateInboxThread(ctx, id!, d), done));
+body("inbox/:id/suggest", empty, (ctx, _d, [id]) => inbox.suggestInboxReply(ctx, id!));
+body("inbox/:id/suppress", reason, async (ctx, d, [id]) => (await inbox.suppressFromInbox(ctx, id!, d.reason), done));
 
 /* operations and administration */
 get("agent-runs/:id", (ctx, { params }) => getRun(ctx, params[0]!));
