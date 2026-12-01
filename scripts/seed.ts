@@ -13,8 +13,10 @@ if (!e.DEMO_MODE) {
   process.exit(1);
 }
 const password = process.env.DEMO_PASSWORD;
-if (!password || password.length < 12) {
-  console.error("Set DEMO_PASSWORD (12+ characters), for example by running `npm run setup`.");
+// A short, memorable password is tolerated only for the local embedded demo database.
+const minimum = e.APP_ENV === "local" && !e.DATABASE_URL ? 8 : 12;
+if (!password || password.length < minimum) {
+  console.error(`Set DEMO_PASSWORD (${minimum}+ characters), for example by running \`npm run setup\`.`);
   process.exit(1);
 }
 const summary = await seedDemo(password);
