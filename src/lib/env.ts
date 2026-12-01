@@ -27,7 +27,15 @@ const schema = z.object({
   CALENDAR_PROVIDER_URL: optional,
   CALENDAR_API_KEY: optional,
   WORKFLOW_MODE: z.enum(["durable", "inline", "await"]).default("durable"),
+  /** Comma-separated free public data sources to enable: wikidata, gdelt. */
+  PUBLIC_DATA_SOURCES: optional,
+  /** Optional contact URL or address that public APIs may ask for in the User-Agent. Never defaulted from user data. */
+  PUBLIC_DATA_CONTACT: optional,
   CRON_SECRET: optional,
+  /** Signing secret ("whsec_...") of the Resend webhook endpoint. */
+  RESEND_WEBHOOK_SECRET: optional,
+  /** Comma-separated emails of platform operators. Only they may manage platform-wide (cross-tenant) suppressions. */
+  PLATFORM_ADMIN_EMAILS: optional,
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).default("info"),
 });
 
@@ -40,6 +48,11 @@ export type Env = Omit<z.infer<typeof schema>, "AUTH_SECRET" | "SIGNING_SECRET" 
 /** Parses and validates configuration. Error messages name variables, never values. */
 export function parseEnv(source: Record<string, string | undefined>): Env {
   const raw = { ...source };
+  // On Vercel the public address is known from the platform; an explicit APP_URL always wins.
+  if (!raw.APP_URL) {
+    const host = raw.VERCEL_ENV === "production" ? raw.VERCEL_PROJECT_PRODUCTION_URL : (raw.VERCEL_BRANCH_URL ?? raw.VERCEL_URL);
+    if (host) raw.APP_URL = `https://${host}`;
+  }
   if (raw.VERCEL_ENV === "production") raw.APP_ENV = "production";
   else if (raw.VERCEL_ENV === "preview") raw.APP_ENV = "preview";
   const parsed = schema.safeParse(raw);

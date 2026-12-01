@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { systemDb } from "@/db/client";
-import { auditLogs, integrationConnections, invitations, memberships, organizations, replies, ROLES, savedViews, users, type OrgSettings } from "@/db/schema";
+import { auditLogs, chatMessages, chatSessions, integrationConnections, invitations, memberships, organizations, replies, ROLES, savedViews, users, type OrgSettings } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -13,6 +13,8 @@ import { readSettings } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx, type Role } from "@/modules/governance/permissions";
 import { emailProvider, providerAllowed } from "@/modules/integrations/email";
 import { llm } from "@/modules/integrations/llm";
+import { enabledPublicSources } from "@/modules/integrations/public-data";
+import { syncRepliesToInbox } from "@/modules/inbox/service";
 import { expireSignals } from "@/modules/signals/service";
 
 /* ── members and invitations ── */
@@ -117,6 +119,8 @@ export async function updateSettings(ctx: Ctx, input: z.infer<typeof settingsInp
 /* ── integrations ── */
 export const INTEGRATIONS = [
   { provider: "mock_email", category: "email", displayName: "Mock email (simulated)" },
+  { provider: "wikidata", category: "company_data", displayName: "Wikidata (public, free)" },
+  { provider: "gdelt", category: "news_signals", displayName: "GDELT news headlines (public, free)" },
   { provider: "demo_directory", category: "company_data", displayName: "Fictional demo directory" },
   { provider: "csv_upload", category: "company_data", displayName: "CSV upload" },
   { provider: "llm", category: "ai", displayName: "Language model" },
@@ -133,6 +137,11 @@ export function integrationState(provider: string): { status: "connected" | "not
       return { status: "connected", mode: "simulated", detail: "No message leaves this system." };
     case "demo_directory":
       return demo ? { status: "connected", mode: "simulated", detail: "Invented companies and people on .example domains." } : { status: "not_configured", mode: "unavailable", detail: "Disabled outside demo mode." };
+    case "wikidata":
+    case "gdelt":
+      return enabledPublicSources().includes(provider)
+        ? { status: "connected", mode: "live", detail: provider === "wikidata" ? "Company facts (CC0). Partial, community-maintained coverage." : "Headline metadata only. Rate limited to one request per 5 seconds." }
+        : { status: "not_configured", mode: "unavailable", detail: "Set PUBLIC_DATA_SOURCES to enable this free public source." };
     case "csv_upload":
       return { status: "connected", mode: "live", detail: "Upload files you have the right to use." };
     case "llm":
@@ -197,15 +206,20 @@ export async function saveView(ctx: Ctx, input: z.infer<typeof savedViewInput>):
 }
 
 /* ── maintenance (scheduled) ── */
-export async function runMaintenance(organizationId: string, now = new Date()): Promise<{ expiredSignals: number; purgedReplies: number }> {
-  return withTenant(organizationId, async (tx) => {
+export async function runMaintenance(organizationId: string, now = new Date()): Promise<{ expiredSignals: number; purgedReplies: number; purgedChats: number; inboxBackfilled: number }> {
+  const result = await withTenant(organizationId, async (tx) => {
     const org = await readSettings(tx, organizationId);
     const expiredSignals = await expireSignals(tx, organizationId, now);
     const cutoff = new Date(now.getTime() - org.settings.replyRetentionDays * 86_400_000);
     const purged = await tx.update(replies).set({ bodyText: null, classification: null })
       .where(and(eq(replies.organizationId, organizationId), lt(replies.receivedAt, cutoff), sql`${replies.bodyText} is not null`)).returning({ id: replies.id });
-    return { expiredSignals, purgedReplies: purged.length };
+    // Chat transcripts carry visitor personal data and have their own retention date, set when the session starts.
+    const expired = await tx.update(chatSessions).set({ status: "deleted", visitorName: null, visitorEmail: null, companyName: null })
+      .where(and(eq(chatSessions.organizationId, organizationId), lt(chatSessions.retentionExpiresAt, now), sql`${chatSessions.status} <> 'deleted'`)).returning({ id: chatSessions.id });
+    if (expired.length) await tx.delete(chatMessages).where(and(eq(chatMessages.organizationId, organizationId), inArray(chatMessages.sessionId, expired.map((c) => c.id))));
+    return { expiredSignals, purgedReplies: purged.length, purgedChats: expired.length };
   });
+  return { ...result, inboxBackfilled: await syncRepliesToInbox(organizationId) };
 }
 
 export const allOrganizationIds = async (): Promise<string[]> => (await systemDb().select({ id: organizations.id }).from(organizations).where(eq(organizations.status, "active"))).map((o) => o.id);

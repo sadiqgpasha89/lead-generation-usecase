@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import { agentRuns, agentRunSteps, users } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { currentCorrelationId } from "@/lib/correlation";
+import { randomToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { log } from "@/lib/logger";
@@ -130,4 +131,22 @@ export async function cancelRun(ctx: Ctx, id: string): Promise<void> {
     if (!rows.length) throw new AppError("CONFLICT", "Only queued or running work can be cancelled.");
     await audit(tx, ctx, { action: "agent_run.cancelled", objectType: "agent_run", objectId: id });
   });
+}
+
+/**
+ * Runs a single agent call from a synchronous request (for example "translate this search") under the same controls as
+ * workflow agents: a tracked run, the daily budget, cost and token accounting, and a recorded outcome.
+ */
+export async function runAgentTracked<I, O>(ctx: Ctx, workflowName: string, agent: AgentDefinition<I, O>, input: I): Promise<O> {
+  const { id } = await createRun(ctx.organizationId, { workflowName, idempotencyKey: `${workflowName}:${randomToken(10)}`, initiatedBy: ctx.userId, inputSummary: { agent: agent.id } });
+  await beginRun(ctx.organizationId, id);
+  try {
+    const output = await runAgent(ctx.organizationId, id, "run", agent, input);
+    await finishRun(ctx.organizationId, id, "succeeded");
+    return output;
+  } catch (error) {
+    const known = error instanceof AppError;
+    await finishRun(ctx.organizationId, id, "failed", {}, { code: known ? error.code : "UNKNOWN", message: known ? error.message : "The agent call failed." });
+    throw error;
+  }
 }

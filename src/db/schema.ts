@@ -222,7 +222,10 @@ export const scoreSnapshots = pgTable("lead_score_snapshots", {
   scoreVersion: text("score_version").notNull(), totalScore: integer("total_score").notNull(), confidence: ratio("confidence").notNull(),
   label: text("label").notNull(), excluded: boolean("excluded").notNull().default(false), dimensions: jsonb("dimensions").$type<ScoreDimension[]>().notNull(),
   explanation: text("explanation").notNull(), evidenceIds: json<string[]>("evidence_ids", "[]"), inputHash: text("input_hash").notNull(),
-  isLatest: boolean("is_latest").notNull().default(true), createdAt: createdAt(),
+  isLatest: boolean("is_latest").notNull().default(true),
+  /** Set only while a manual override is applied: the score the rules produced before the override. */
+  computedScore: integer("computed_score"), overrideId: uuid("override_id"),
+  createdAt: createdAt(),
 }, (t) => [index("idx_scores_latest").on(t.organizationId, t.isLatest, t.totalScore), index("idx_scores_account").on(t.organizationId, t.accountId, t.createdAt)]);
 export const scoreOverrides = pgTable("score_overrides", {
   id: id(), organizationId: orgId(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
@@ -230,7 +233,7 @@ export const scoreOverrides = pgTable("score_overrides", {
   previousScore: integer("previous_score"), overrideScore: integer("override_score").notNull(),
   previousLabel: text("previous_label"), overrideLabel: text("override_label").notNull(),
   disqualificationReason: text("disqualification_reason"), reason: text("reason").notNull(),
-  overriddenBy: userRef("overridden_by"), createdAt: createdAt(),
+  overriddenBy: userRef("overridden_by"), releasedAt: ts("released_at"), releasedBy: userRef("released_by"), createdAt: createdAt(),
 }, (t) => [index("idx_score_overrides_account").on(t.organizationId, t.accountId, t.createdAt)]);
 
 export const BUYING_COMMITTEE_ROLES = [

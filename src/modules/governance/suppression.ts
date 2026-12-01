@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { systemDb } from "@/db/client";
-import { contacts, globalSuppressions, outreachMessages, suppressions } from "@/db/schema";
+import { contacts, globalSuppressions, outreachMessages, suppressions, users } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
 import { sha256 } from "@/lib/crypto";
-import { invalid, notFound } from "@/lib/errors";
+import { env } from "@/lib/env";
+import { AppError, invalid, notFound } from "@/lib/errors";
 import { audit, type Actor } from "@/modules/audit/service";
 import { authorize, type Ctx } from "./permissions";
 
@@ -80,8 +81,25 @@ export async function listSuppressions(ctx: Ctx) {
       .where(eq(suppressions.organizationId, ctx.organizationId)).orderBy(desc(suppressions.effectiveAt)).limit(200));
 }
 
-export async function addGlobalSuppression(ctx: Ctx, input: { email?: string; domain?: string; reason: string }): Promise<void> {
+/**
+ * Platform-wide suppressions affect every workspace, so a workspace administrator must not be able to write or read
+ * them: that would let one tenant block, or learn about, another tenant's recipients. Only owners whose email is in
+ * PLATFORM_ADMIN_EMAILS (the platform operator) qualify.
+ */
+export async function isPlatformOperator(ctx: Ctx): Promise<boolean> {
+  const allowed = (env().PLATFORM_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  if (!allowed.length || ctx.role !== "owner") return false;
+  const [row] = await withTenant(ctx.organizationId, (tx) => tx.select({ email: users.email }).from(users).where(eq(users.id, ctx.userId)));
+  return Boolean(row && allowed.includes(row.email.toLowerCase()));
+}
+
+async function requirePlatformOperator(ctx: Ctx): Promise<void> {
   authorize(ctx, "settings:manage");
+  if (!(await isPlatformOperator(ctx))) throw new AppError("FORBIDDEN", "Platform-wide suppressions are managed by the platform operator. Use workspace suppression instead.");
+}
+
+export async function addGlobalSuppression(ctx: Ctx, input: { email?: string; domain?: string; reason: string }): Promise<void> {
+  await requirePlatformOperator(ctx);
   const email = input.email ? normalizeEmail(input.email) : undefined;
   const domain = input.domain?.trim().toLowerCase();
   if (!email && !domain) throw invalid("Provide an email address or domain for global suppression.");
@@ -110,8 +128,14 @@ export async function addGlobalSuppression(ctx: Ctx, input: { email?: string; do
   });
 }
 
-export async function listGlobalSuppressions(ctx: Ctx) {
+/** Count only: entries and their reasons are visible to the platform operator alone. */
+export async function countGlobalSuppressions(ctx: Ctx): Promise<number> {
   authorize(ctx, "data:read");
+  return systemDb().$count(globalSuppressions);
+}
+
+export async function listGlobalSuppressions(ctx: Ctx) {
+  await requirePlatformOperator(ctx);
   return systemDb().select({
     id: globalSuppressions.id,
     scope: globalSuppressions.scope,

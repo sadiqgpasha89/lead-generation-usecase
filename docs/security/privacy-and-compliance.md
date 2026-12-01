@@ -19,3 +19,8 @@
 
 ## Authentication & Session Security
 - Invitation-only account provisioning (`disableSignUp: true`), 12+ character minimum passwords, single-use hashed password reset tokens (`/api/password-reset/request`, `/api/password-reset/complete`) that revoke all existing sessions upon reset, and CSRF same-origin validation on all cookie-authenticated mutations.
+
+
+## Update 2026-12-02
+- Password reset tokens are never returned by any public endpoint. Administrators issue single-use links. Platform-wide suppression is restricted to the platform operator (`PLATFORM_ADMIN_EMAILS`). Chat transcripts and reply bodies are purged by scheduled maintenance.
+- Unauthenticated inbound submissions create **unverified** contacts; they are not outreach-eligible until verified and given a reviewed lawful basis.

@@ -6,14 +6,24 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 
 type ApiError = { message: string; details?: string[]; requestId?: string };
 
-export async function api<T = Record<string, unknown>>(path: string, body: unknown = {}): Promise<T> {
-  const response = await fetch(path.startsWith("/") ? path : `/api/v1/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+async function parse<T>(response: Response, path: string): Promise<T> {
   const payload = (await response.json().catch(() => null)) as { data?: T; error?: ApiError; message?: string } | null;
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("/api/auth")) window.location.assign("/login");
     throw payload?.error ?? { message: payload?.message ?? "The request failed. Please try again." };
   }
   return (payload?.data ?? payload) as T;
+}
+
+/** POST JSON. Endpoints registered as GET in the API must be called with apiGet instead. */
+export async function api<T = Record<string, unknown>>(path: string, body: unknown = {}): Promise<T> {
+  const url = path.startsWith("/") ? path : `/api/v1/${path}`;
+  return parse<T>(await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), url);
+}
+
+export async function apiGet<T = Record<string, unknown>>(path: string): Promise<T> {
+  const url = path.startsWith("/") ? path : `/api/v1/${path}`;
+  return parse<T>(await fetch(url, { method: "GET", headers: { accept: "application/json" } }), url);
 }
 
 function ErrorNote({ error }: { error: ApiError | null }) {
@@ -201,9 +211,9 @@ export function ApiForm({ endpoint, fields, submit = "Save", trigger, extra, red
   );
 }
 
-type Report = { total: number; inserted: number; duplicates: number; review: number; rejected: number; errors: { row: number; message: string }[]; committed: boolean };
+type Report = { total: number; inserted: number; duplicates: number; review?: number; rejected: number; errors: { row: number; message: string }[]; committed: boolean };
 
-export function CsvImport() {
+export function CsvImport({ endpoint = "accounts/import", label = "Import CSV", columns = "company, domain, country, industry, employee_band, technologies (separated by ;)", noun = "accounts" }: { endpoint?: string; label?: string; columns?: string; noun?: string } = {}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [csv, setCsv] = useState("");
@@ -214,7 +224,7 @@ export function CsvImport() {
     setBusy(true);
     setError(null);
     try {
-      setReport(await api<Report>("accounts/import", { csv, commit }));
+      setReport(await api<Report>(endpoint, { csv, commit }));
       if (commit) router.refresh();
     } catch (e) {
       setError(e as ApiError);
@@ -224,10 +234,10 @@ export function CsvImport() {
   }
   return (
     <>
-      <button type="button" className="btn" onClick={() => { setReport(null); setError(null); setCsv(""); setOpen(true); }}>Import CSV</button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Import accounts from CSV">
+      <button type="button" className="btn" onClick={() => { setReport(null); setError(null); setCsv(""); setOpen(true); }}>{label}</button>
+      <Modal open={open} onClose={() => setOpen(false)} title={label}>
         <div className="space-y-3 text-sm">
-          <p>Columns: <code>company, domain, country, industry, employee_band, technologies</code> (technologies separated by <code>;</code>). Limit 1 MB and 2,000 rows. Upload only data you are permitted to use.</p>
+          <p>Columns: <code>{columns}</code>. Limit 1 MB and 2,000 rows. Upload only data you are permitted to use.</p>
           <label className="block font-medium">CSV file
             <input type="file" accept=".csv,text/csv" className="input mt-1" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setReport(null); if (f.size > 1_000_000) setError({ message: "File exceeds 1 MB." }); else setCsv(await f.text()); } }} />
           </label>
@@ -235,7 +245,7 @@ export function CsvImport() {
           {report && (
             <div role="status" className="rounded-md border border-slate-300 bg-slate-50 p-2">
               <p className="font-medium">{report.committed ? "Imported" : "Preview (nothing saved)"}: {report.total} rows</p>
-              <p>{report.inserted} new · {report.duplicates} duplicates · {report.review} for review · {report.rejected} rejected</p>
+              <p>{report.inserted} new {noun} · {report.duplicates} duplicates{report.review !== undefined ? ` · ${report.review} for review` : ""} · {report.rejected} rejected</p>
               <ul className="ml-5 list-disc text-red-800">{report.errors.slice(0, 8).map((e) => <li key={e.row}>Row {e.row}: {e.message}</li>)}</ul>
             </div>
           )}

@@ -4,7 +4,7 @@ import { systemDb } from "@/db/client";
 import { auditLogs, authSession, deadLetterJobs, operationalAlerts, outreachMessages, replies, users } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { auth } from "@/modules/auth/auth";
-import { completePasswordReset, requestPasswordReset, verifyResetToken } from "@/modules/auth/password-reset";
+import { adminIssuePasswordReset, completePasswordReset, requestPasswordReset, verifyResetToken } from "@/modules/auth/password-reset";
 import { demoEmail } from "@/modules/admin/demo-seed";
 import { addGlobalSuppression, isSuppressed, listGlobalSuppressions } from "@/modules/governance/suppression";
 import { acknowledgeAlert, dismissDeadLetter, listAlerts, listDeadLetters, raiseAlert, recordDeadLetter, replayDeadLetter, resolveAlert } from "@/modules/operations/service";
@@ -22,6 +22,9 @@ describe("phase 1 global suppression & tenant isolation", () => {
     const outsider = await otherOrganization();
 
     await expectCode(addGlobalSuppression(marketer, { email: "blocked@cross-tenant.example", reason: "No permission" }), "FORBIDDEN");
+    // A tenant owner who is not a platform operator must not be able to affect, or read, other tenants.
+    await expectCode(addGlobalSuppression(outsider, { email: "blocked@cross-tenant.example", reason: "Not an operator" }), "FORBIDDEN");
+    await expectCode(listGlobalSuppressions(outsider), "FORBIDDEN");
     await addGlobalSuppression(owner, { email: "blocked@cross-tenant.example", reason: "Global legal opt-out" });
 
     const blockedInOutsider = await withTenant(outsider.organizationId, (tx) =>
@@ -41,23 +44,28 @@ describe("phase 1 password reset lifecycle", () => {
     const [user] = await systemDb().select().from(users).where(eq(users.email, email));
     expect((await systemDb().select().from(authSession).where(eq(authSession.userId, user!.authSubject))).length).toBeGreaterThan(0);
 
+    // The public request must never reveal a token, whether or not the account exists.
     const req = await requestPasswordReset(email);
-    expect(req.accepted).toBe(true);
-    expect(req.devToken).toBeTruthy();
-    expect(await verifyResetToken(req.devToken!)).toBe(true);
+    expect(req).toEqual({ accepted: true });
+    expect(await requestPasswordReset("nobody@nowhere.example")).toEqual({ accepted: true });
+    const issue = async (role: "analyst" | "marketer") => (await adminIssuePasswordReset(await org.as("owner"), (await org.as(role)).userId)).resetUrl.split("/reset-password/")[1]!;
+    const first = decodeURIComponent(await issue("analyst"));
+    const second = decodeURIComponent(await issue("analyst"));
+    expect(await verifyResetToken(first)).toBe(false); // a newer link voids the older one
+    expect(await verifyResetToken(second)).toBe(true);
+    await expectCode(adminIssuePasswordReset(await org.as("analyst"), (await org.as("marketer")).userId), "FORBIDDEN");
 
     const nextPassword = "rotated-secure-password-1234";
-    await completePasswordReset({ token: req.devToken!, password: nextPassword });
-    expect(await verifyResetToken(req.devToken!)).toBe(false);
-    await expectCode(completePasswordReset({ token: req.devToken!, password: nextPassword }), "VALIDATION_ERROR");
+    await completePasswordReset({ token: second, password: nextPassword });
+    expect(await verifyResetToken(second)).toBe(false);
+    await expectCode(completePasswordReset({ token: second, password: nextPassword }), "VALIDATION_ERROR");
 
     expect((await systemDb().select().from(authSession).where(eq(authSession.userId, user!.authSubject))).length).toBe(0);
     const signInNew = await auth().api.signInEmail({ body: { email, password: nextPassword }, asResponse: true });
     expect(signInNew.status).toBe(200);
 
     // Restore original password so other test suites using demo credentials stay consistent.
-    const restoreReq = await requestPasswordReset(email);
-    await completePasswordReset({ token: restoreReq.devToken!, password: PASSWORD });
+    await completePasswordReset({ token: decodeURIComponent((await adminIssuePasswordReset(await org.as("owner"), user!.id)).resetUrl.split("/reset-password/")[1]!), password: PASSWORD });
   });
 });
 

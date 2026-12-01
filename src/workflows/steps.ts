@@ -2,6 +2,7 @@ import { FatalError } from "workflow";
 import { AppError } from "@/lib/errors";
 import * as research from "@/modules/accounts/research";
 import { beginRun, finishRun } from "@/modules/agents/runtime";
+import { performDiscoveryRun } from "@/modules/discovery/service";
 import { generateDraft, type GenerateInput } from "@/modules/content/service";
 import { processCampaign } from "@/modules/outreach/service";
 import { classifyReply } from "@/modules/replies/service";
@@ -70,4 +71,8 @@ export async function dispatchStep(org: string, campaignId: string) {
 export async function handoffStep(org: string, replyId: string, runId: string) {
   "use step";
   return guard(() => createHandoff(org, replyId, runId));
+}
+export async function discoveryRunStep(org: string, discoveryRunId: string, autoImport: boolean, userId: string | null) {
+  "use step";
+  return guard(() => performDiscoveryRun(org, discoveryRunId, autoImport, userId));
 }

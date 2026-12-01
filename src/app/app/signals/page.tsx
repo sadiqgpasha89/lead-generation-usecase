@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { signalOptions } from "@/components/domain";
+import { CsvImport } from "@/components/client";
+import { SIGNAL_CSV_HELP } from "@/modules/imports/csv-import";
+import { can } from "@/modules/governance/permissions";
 import { SavedViews } from "@/components/saved-views";
 import { Card, date, Filters, Freshness, human, PageHeader, Pager, percent, Select, Status, Table } from "@/components/ui";
 import { signalStatusEnum } from "@/db/schema";
@@ -15,7 +18,9 @@ export default async function Signals({ searchParams }: { searchParams: SearchPa
   const { rows, hasMore } = await load(listSignals(ctx, query));
   return (
     <>
-      <PageHeader title="Buying signals" description="Only accepted, evidence-backed and unexpired signals contribute to scores." />
+      <PageHeader title="Buying signals" description="Only accepted, evidence-backed and unexpired signals contribute to scores.">
+        {can(ctx.role, "account:write") && <CsvImport endpoint="signals/import" label="Import signals CSV" noun="signals" columns={SIGNAL_CSV_HELP} />}
+      </PageHeader>
       <Filters action="/app/signals">
         <Select name="status" label="Review state" value={p.status} options={signalStatusEnum.enumValues.map((s) => [s, human(s)])} />
         <Select name="type" label="Category" value={p.type} options={signalOptions} />

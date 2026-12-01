@@ -1,5 +1,5 @@
-import { and, eq, isNull } from "drizzle-orm";
-import { accountContacts, accounts, campaigns, contacts, eligibilityRecords, outreachMessages, scoreSnapshots, type OrgSettings } from "@/db/schema";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { accountContacts, accounts, campaignExperiments, campaigns, contacts, eligibilityRecords, outreachMessages, scoreSnapshots, type OrgSettings } from "@/db/schema";
 import type { Tx } from "@/db/tenant";
 import { hashObject } from "@/lib/crypto";
 import { contactReasons, POLICY_VERSION, type Reason } from "@/modules/governance/eligibility";
@@ -16,7 +16,22 @@ export async function materialSnapshot(tx: Tx, campaign: Campaign, settings: Org
     const { asset, revision } = await currentRevision(tx, campaign.organizationId, s.contentAssetId);
     steps.push({ stepNumber: s.stepNumber, delayDays: s.delayDays, contentAssetId: asset.id, revisionId: revision.id, version: revision.version, subject: revision.subject, body: revision.body, approved: revision.approvedAt !== null });
   }
+  // An A/B experiment changes what recipients receive, so its variants are part of what an approver signs off.
+  // Only static fields are hashed: concluding an experiment must not void the approval of a running campaign.
+  const [exp] = await tx.select().from(campaignExperiments)
+    .where(and(eq(campaignExperiments.organizationId, campaign.organizationId), eq(campaignExperiments.campaignId, campaign.id)))
+    .orderBy(desc(campaignExperiments.createdAt), desc(campaignExperiments.id)).limit(1);
+  let experiment: { id: string; variants: { key: string; splitPercent: number; contentAssetId: string; revisionId: string; approved: boolean }[] } | undefined;
+  if (exp) {
+    const variants = [];
+    for (const v of exp.variants) {
+      const { revision } = await currentRevision(tx, campaign.organizationId, v.contentAssetId);
+      variants.push({ key: v.key, splitPercent: v.splitPercent, contentAssetId: v.contentAssetId, revisionId: revision.id, approved: revision.approvedAt !== null });
+    }
+    experiment = { id: exp.id, variants };
+  }
   return {
+    experiment,
     objective: campaign.objective, serviceOfferingId: campaign.serviceOfferingId, icpVersionId: campaign.icpVersionId, timezone: campaign.timezone,
     budgetLimit: campaign.budgetLimit, currency: campaign.currency, channel: campaign.channelConfig, audienceDefinition: campaign.audienceDefinition, steps,
     sender: { name: settings.senderName, email: settings.senderEmail, footer: settings.postalFooter },

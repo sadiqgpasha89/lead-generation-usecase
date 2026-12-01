@@ -7,7 +7,7 @@ import { log } from "@/lib/logger";
 import { createRun, finishRun, type RunSpec } from "@/modules/agents/runtime";
 import type { GenerateInput } from "@/modules/content/service";
 import { processCampaign } from "@/modules/outreach/service";
-import { classifyReplyWorkflow, discoverAccountsWorkflow, generateContentWorkflow, researchAccountWorkflow, salesHandoffWorkflow } from "./index";
+import { classifyReplyWorkflow, discoverAccountsWorkflow, discoveryRunWorkflow, generateContentWorkflow, researchAccountWorkflow, salesHandoffWorkflow } from "./index";
 import { outreachSequenceWorkflow } from "./outreach";
 
 export type Job =
@@ -15,7 +15,8 @@ export type Job =
   | { name: "discoverAccounts"; args: [icpVersionId: string] }
   | { name: "generateContent"; args: [userId: string, input: GenerateInput] }
   | { name: "classifyReply"; args: [replyId: string] }
-  | { name: "salesHandoff"; args: [replyId: string] };
+  | { name: "salesHandoff"; args: [replyId: string] }
+  | { name: "discoveryRun"; args: [discoveryRunId: string, autoImport: boolean, userId: string | null] };
 
 /**
  * Creates the tracked run and starts its durable workflow, returning immediately.
@@ -46,6 +47,7 @@ export async function startRun(organizationId: string, runId: string, job: Job):
     discoverAccounts: () => call(discoverAccountsWorkflow, [organizationId, runId, ...(job.args as [string])]),
     generateContent: () => call(generateContentWorkflow, [organizationId, runId, ...(job.args as [string, GenerateInput])]),
     classifyReply: () => call(classifyReplyWorkflow, [organizationId, runId, ...(job.args as [string])]),
+    discoveryRun: () => call(discoveryRunWorkflow, [organizationId, runId, ...(job.args as [string, boolean, string | null])]),
     salesHandoff: () => call(salesHandoffWorkflow, [organizationId, runId, ...(job.args as [string])]),
   };
   try {

@@ -13,11 +13,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       const { slug } = await params;
       const found = await getPublicFormBySlug(slug);
       if (!found) throw notFound("Inbound form");
-      const body = await readJson(request, inboundSubmitInput.omit({ organizationId: true, formId: true }));
+      const body = await readJson(request, inboundSubmitInput.omit({ organizationId: true, formId: true, serviceOfferingId: true }));
       const sub = await submitInboundLead(found.form.organizationId, {
         ...body,
         formId: found.form.id,
-        serviceOfferingId: body.serviceOfferingId ?? found.form.serviceOfferingId ?? undefined,
+        serviceOfferingId: found.form.serviceOfferingId ?? undefined,
         countryCode: body.countryCode ?? found.form.marketCode,
       });
       return json({ data: { accepted: true, status: sub.status, slaDueAt: sub.slaDueAt }, meta: { requestId } }, 201, requestId);

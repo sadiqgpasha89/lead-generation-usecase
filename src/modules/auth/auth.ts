@@ -17,6 +17,8 @@ function create() {
     // Accounts are created by administrators through invitations; there is no public sign-up.
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
     session: { expiresIn: 60 * 60 * 8, updateAge: 60 * 30 },
+    // Every address Vercel serves this deployment on is trusted; any other origin is rejected.
+    trustedOrigins: [e.APP_URL, ...[process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL].filter((h): h is string => Boolean(h)).map((h) => `https://${h}`)],
     telemetry: { enabled: false },
     logger: { disabled: true },
     plugins: [nextCookies()],

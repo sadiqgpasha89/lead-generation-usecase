@@ -46,6 +46,12 @@ export class CircuitBreaker {
       this.openedAt = null;
       return result;
     } catch (error) {
+      // A permanent rejection (bad recipient, invalid request) says nothing about provider health; counting it would let
+      // a handful of invalid addresses open the breaker and block every other send.
+      if (error instanceof PermanentError) {
+        this.failures = 0;
+        throw error;
+      }
       if (++this.failures >= this.threshold) this.openedAt = this.now();
       throw error;
     }

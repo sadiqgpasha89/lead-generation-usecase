@@ -24,6 +24,13 @@ the app at http://localhost:3000. Sign in with a demo account from the sign-in p
 
 Walkthrough: [docs/client/demo-script.md](docs/client/demo-script.md).
 
+## Run on real data
+
+Demo data is optional. `npm run setup:real -- --org "Your Company" --email you@example.com --name "Your Name"` creates a
+workspace with no fictional records that discovers real companies (Wikidata), researches them, imports your own
+contacts and signals from CSV, and keeps outbound paused. What is real, what is not, and how to connect email, a
+language model and a data vendor: [docs/real-data.md](docs/real-data.md).
+
 ## Commands
 
 | Command | Purpose |
@@ -34,6 +41,8 @@ Walkthrough: [docs/client/demo-script.md](docs/client/demo-script.md).
 | `npm run db:reset` | Wipe and reseed the local database (stop the server first) |
 | `npm run db:generate` | Create a migration after editing `src/db/schema.ts` |
 | `npm run db:migrate` | Apply migrations (`DATABASE_URL` when set, otherwise embedded) |
+| `npm run setup:real` / `use:demo` / `use:real` | Create a real-data workspace / switch settings |
+| `npm run test:live` | Check the real public sources over the network |
 | `npm run bootstrap` | Create the first organization and owner in a non-demo environment |
 | `npm run smoke -- <url>` | Read-only checks against a running instance |
 

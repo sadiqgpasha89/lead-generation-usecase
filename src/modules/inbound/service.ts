@@ -77,20 +77,30 @@ export const inboundSubmitInput = z.object({
   fullName: z.string().trim().min(2).max(120),
   companyName: z.string().trim().min(2).max(160),
   domain: z.string().trim().max(200).optional(),
-  countryCode: z.string().trim().toUpperCase().length(2).default("IN"),
+  countryCode: z.string().trim().toUpperCase().length(2).optional(),
   serviceOfferingId: z.uuid().optional(),
   urgency: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
   timeline: z.string().trim().max(120).optional(),
-  answers: z.record(z.string(), z.string().max(1000)).default({}),
+  answers: z.record(z.string().max(60), z.string().max(1000)).default({}).refine((a) => Object.keys(a).length <= 20, "Too many answers"),
   consentGiven: z.boolean(),
   consentText: z.string().trim().max(500).default("I consent to be contacted regarding this inquiry."),
 });
 
+/** Staff entry of an inquiry (for example a phone enquiry). Requires a permission; the public form uses submitInboundLead directly. */
+export async function recordInboundLead(ctx: Ctx, raw: z.input<typeof inboundSubmitInput>) {
+  authorize(ctx, "campaign:write");
+  return submitInboundLead(ctx.organizationId, raw);
+}
+
 export async function submitInboundLead(organizationId: string, raw: z.input<typeof inboundSubmitInput>) {
   const input = inboundSubmitInput.parse(raw);
   if (!input.consentGiven) throw blocked("Explicit consent is required before submitting an inquiry.");
+  const countryCode = input.countryCode ?? "IN";
 
-  const domain = input.domain || (!isPersonalEmail(input.email) ? input.email.split("@")[1] : undefined);
+  // An unverified submitter must not be able to attach a contact to someone else's company by typing a domain:
+  // a business email decides the domain; a typed domain is only used when the email is personal.
+  const business = !isPersonalEmail(input.email);
+  const domain = business ? input.email.split("@")[1] : input.domain;
   const deterministicScore = Math.min(100,
     30
     + (domain ? 20 : 0)
@@ -102,6 +112,15 @@ export async function submitInboundLead(organizationId: string, raw: z.input<typ
   const slaDueAt = new Date(Date.now() + slaHours * 3_600_000);
 
   return withTenant(organizationId, async (tx) => {
+    // Foreign keys are not subject to row level security, so ownership of referenced rows is checked explicitly.
+    if (input.serviceOfferingId) {
+      const [svc] = await tx.select({ id: serviceOfferings.id }).from(serviceOfferings).where(and(eq(serviceOfferings.organizationId, organizationId), eq(serviceOfferings.id, input.serviceOfferingId)));
+      if (!svc) throw invalid("Unknown service offering.");
+    }
+    if (input.formId) {
+      const [form] = await tx.select({ id: inboundForms.id }).from(inboundForms).where(and(eq(inboundForms.organizationId, organizationId), eq(inboundForms.id, input.formId)));
+      if (!form) throw invalid("Unknown form.");
+    }
     const [salesOwner] = await tx.select({ userId: memberships.userId }).from(memberships)
       .where(and(eq(memberships.organizationId, organizationId), eq(memberships.status, "active"), inArray(memberships.role, ["sales_rep", "sales_manager", "owner"])))
       .limit(1);
@@ -109,17 +128,18 @@ export async function submitInboundLead(organizationId: string, raw: z.input<typ
     const acc = await upsertAccount(tx, { organizationId }, {
       legalName: input.companyName,
       domain,
-      countryCode: input.countryCode,
+      countryCode,
       technologies: [],
-    }, { provider: "inbound_form", usageNote: "First-party inbound inquiry", confidence: 0.75 });
+    }, { provider: "inbound_form", usageNote: "Self-reported by an unauthenticated submitter; not verified", confidence: 0.4 });
 
     const contact = await upsertContact(tx, organizationId, acc.accountId, {
       fullName: input.fullName,
-      businessEmail: isPersonalEmail(input.email) ? undefined : input.email,
-      countryCode: input.countryCode,
-      verification: "provider_reported",
-      confidence: 0.8,
-    }, { provider: "inbound_form", usageNote: "First-party inbound consent" });
+      businessEmail: business ? input.email : undefined,
+      countryCode,
+      // The address is not confirmed (no double opt-in), so the contact stays unverified and cannot be audience-eligible.
+      verification: "unverified",
+      confidence: 0.4,
+    }, { provider: "inbound_form", usageNote: "Self-reported by an unauthenticated submitter; email not confirmed" });
 
     await scoreAccount(tx, organizationId, acc.accountId);
 
@@ -131,7 +151,7 @@ export async function submitInboundLead(organizationId: string, raw: z.input<typ
       email: input.email,
       fullName: input.fullName,
       companyName: input.companyName,
-      countryCode: input.countryCode,
+      countryCode,
       serviceOfferingId: input.serviceOfferingId ?? null,
       urgency: input.urgency,
       timeline: input.timeline,

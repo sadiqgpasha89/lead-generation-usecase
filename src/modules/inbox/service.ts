@@ -1,7 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { accounts, contacts, inboxThreads, replies, users } from "@/db/schema";
-import { withTenant } from "@/db/tenant";
+import { accounts, contacts, inboxThreads, memberships, replies, users } from "@/db/schema";
+import { withTenant, type Tx } from "@/db/tenant";
 import { notFound } from "@/lib/errors";
 import { audit } from "@/modules/audit/service";
 import { authorize, can, type Ctx } from "@/modules/governance/permissions";
@@ -10,38 +10,46 @@ import { searchKnowledgeBase } from "@/modules/knowledge/rag";
 
 const ESCALATION_CATEGORIES = new Set(["complaint", "security_privacy_concern", "pricing_negotiation"]);
 
-/** Ensures email replies are reflected in the unified engagement inbox idempotently. */
-export async function syncRepliesToInbox(ctx: Ctx): Promise<void> {
-  const rows = await withTenant(ctx.organizationId, (tx) =>
-    tx.select({ reply: replies, accountName: accounts.legalName }).from(replies)
-      .leftJoin(accounts, eq(accounts.id, replies.accountId))
-      .where(eq(replies.organizationId, ctx.organizationId)).orderBy(desc(replies.receivedAt)).limit(100));
-  if (!rows.length) return;
-  await withTenant(ctx.organizationId, async (tx) => {
-    for (const r of rows) {
-      const escalate = ESCALATION_CATEGORIES.has(r.reply.category);
-      await tx.insert(inboxThreads).values({
-        organizationId: ctx.organizationId,
-        channel: "email_reply",
-        sourceType: "reply",
-        sourceId: r.reply.id,
-        accountId: r.reply.accountId,
-        contactId: r.reply.contactId,
-        subject: `Email reply (${r.accountName ?? "Unknown account"})`,
-        preview: (r.reply.bodyText ?? "No text").slice(0, 240),
-        category: r.reply.category,
-        priority: escalate ? "urgent" : r.reply.reviewRequired ? "high" : "normal",
-        slaDueAt: new Date(r.reply.receivedAt.getTime() + (escalate ? 2 : 12) * 3_600_000),
-        status: escalate ? "escalated" : r.reply.reviewedAt ? "resolved" : "open",
-        escalatedReason: escalate ? `Auto-escalated category: ${r.reply.category}` : null,
-      }).onConflictDoNothing();
-    }
+/**
+ * Mirrors one email reply into the unified inbox. Called inside the transaction that creates, classifies or reviews the
+ * reply, so the inbox is current without any write on the read path. A person's triage (status, owner) is preserved:
+ * only a still-open thread follows the reply, and escalation always wins.
+ */
+export async function ensureReplyThread(tx: Tx, organizationId: string, replyId: string): Promise<void> {
+  const [row] = await tx.select({ reply: replies, accountName: accounts.legalName }).from(replies)
+    .leftJoin(accounts, eq(accounts.id, replies.accountId))
+    .where(and(eq(replies.organizationId, organizationId), eq(replies.id, replyId)));
+  if (!row) return;
+  const r = row.reply;
+  const escalate = ESCALATION_CATEGORIES.has(r.category);
+  const status = escalate ? "escalated" : r.reviewedAt ? "resolved" : "open";
+  const values = {
+    organizationId, channel: "email_reply", sourceType: "reply", sourceId: r.id, accountId: r.accountId, contactId: r.contactId,
+    subject: `Email reply (${row.accountName ?? "Unknown account"})`, preview: (r.bodyText ?? "No text").slice(0, 240), category: r.category,
+    priority: escalate ? "urgent" : r.reviewRequired ? "high" : "normal", slaDueAt: new Date(r.receivedAt.getTime() + (escalate ? 2 : 12) * 3_600_000),
+    status, escalatedReason: escalate ? `Auto-escalated category: ${r.category}` : null,
+  };
+  await tx.insert(inboxThreads).values(values).onConflictDoUpdate({
+    target: [inboxThreads.organizationId, inboxThreads.sourceType, inboxThreads.sourceId],
+    set: {
+      category: values.category, preview: values.preview, priority: values.priority,
+      escalatedReason: sql`coalesce(excluded.escalated_reason, ${inboxThreads.escalatedReason})`,
+      status: sql`case when excluded.status = 'escalated' then 'escalated' when ${inboxThreads.status} = 'open' then excluded.status else ${inboxThreads.status} end`,
+    },
+  });
+}
+
+/** Backfill for replies that predate the inbox. Scheduled maintenance only; never called from a read. */
+export async function syncRepliesToInbox(organizationId: string): Promise<number> {
+  return withTenant(organizationId, async (tx) => {
+    const rows = await tx.select({ id: replies.id }).from(replies).where(eq(replies.organizationId, organizationId)).orderBy(desc(replies.receivedAt)).limit(200);
+    for (const r of rows) await ensureReplyThread(tx, organizationId, r.id);
+    return rows.length;
   });
 }
 
 export async function listInboxThreads(ctx: Ctx, filters: { channel?: string; status?: string } = {}) {
   authorize(ctx, "data:read");
-  await syncRepliesToInbox(ctx);
   const pii = can(ctx.role, "contact:read_pii");
   const rows = await withTenant(ctx.organizationId, (tx) =>
     tx.select({
@@ -78,6 +86,11 @@ export async function updateInboxThread(ctx: Ctx, threadId: string, input: z.inf
   await withTenant(ctx.organizationId, async (tx) => {
     const [existing] = await tx.select().from(inboxThreads).where(and(eq(inboxThreads.organizationId, ctx.organizationId), eq(inboxThreads.id, threadId)));
     if (!existing) throw notFound("Inbox thread");
+    if (input.assignedTo) {
+      // users and memberships are not tenant-owned rows, so membership is checked explicitly.
+      const [member] = await tx.select({ id: memberships.userId }).from(memberships).where(and(eq(memberships.organizationId, ctx.organizationId), eq(memberships.userId, input.assignedTo), eq(memberships.status, "active")));
+      if (!member) throw notFound("Assignee");
+    }
     await tx.update(inboxThreads).set({
       status: input.status ?? existing.status,
       priority: input.priority ?? existing.priority,

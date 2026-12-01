@@ -46,7 +46,11 @@ export async function processWebhook(provider: string, rawBody: string, signatur
   }
   const parsed = webhookEvent.safeParse(json);
   if (!parsed.success) throw invalid("Event does not match the expected shape.");
-  const e = parsed.data;
+  return applyWebhookEvent(provider, parsed.data, now);
+}
+
+/** Applies one already-authenticated, normalised provider event. Shared by every provider's verifier. */
+export async function applyWebhookEvent(provider: string, e: WebhookEvent, now = new Date()): Promise<WebhookOutcome> {
   const org = e.organizationId;
   return withTenant(org, async (tx) => {
     const [message] = await tx.select().from(outreachMessages).where(and(eq(outreachMessages.organizationId, org), eq(outreachMessages.providerMessageId, e.providerMessageId))).for("update");

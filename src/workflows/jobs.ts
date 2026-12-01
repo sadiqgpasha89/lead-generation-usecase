@@ -1,10 +1,12 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { accounts, agentRuns, replies } from "@/db/schema";
+import type { z } from "zod";
 import { withTenant } from "@/db/tenant";
 import { conflict, invalid, notFound } from "@/lib/errors";
 import { audit } from "@/modules/audit/service";
 import { generateInput, generationContext, type GenerateInput } from "@/modules/content/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
+import { createDiscoveryRun, type discoveryRunInput } from "@/modules/discovery/service";
 import { getIcp } from "@/modules/icp/service";
 import { launch, startRun, type Job } from "./launch";
 
@@ -29,6 +31,14 @@ export async function requestDiscovery(ctx: Ctx, icpProfileId: string) {
   const { current, profile } = await getIcp(ctx, icpProfileId);
   if (profile.status !== "active") throw invalid("Activate the ICP before discovering accounts.");
   return launch(ctx.organizationId, { name: "discoverAccounts", args: [current.id] }, { idempotencyKey: `discover:${current.id}:${minute()}`, initiatedBy: ctx.userId, parentObjectType: "icp_profile", parentObjectId: icpProfileId, inputSummary: { icpVersionId: current.id } });
+}
+
+/** Queues a discovery search as a durable workflow. Returns the queued run at once; clients poll it for progress. */
+export async function requestDiscoveryRun(ctx: Ctx, input: z.infer<typeof discoveryRunInput>) {
+  const run = await createDiscoveryRun(ctx, input);
+  await launch(ctx.organizationId, { name: "discoveryRun", args: [run.id, input.autoImport, ctx.userId] },
+    { idempotencyKey: `discovery-run:${run.id}`, initiatedBy: ctx.userId, parentObjectType: "discovery_run", parentObjectId: run.id, inputSummary: { discoveryRunId: run.id, autoImport: input.autoImport } });
+  return run;
 }
 
 export async function requestContent(ctx: Ctx, input: GenerateInput) {
@@ -66,6 +76,7 @@ export async function retryRun(ctx: Ctx, runId: string): Promise<{ runId: string
     researchAccount: () => ({ name: "researchAccount", args: [i.accountId!] }),
     discoverAccounts: () => ({ name: "discoverAccounts", args: [i.icpVersionId!] }),
     classifyReply: () => ({ name: "classifyReply", args: [i.replyId!] }),
+    discoveryRun: () => ({ name: "discoveryRun", args: [i.discoveryRunId!, Boolean(i.autoImport), run.initiatedBy] }),
     salesHandoff: () => ({ name: "salesHandoff", args: [i.replyId!] }),
     generateContent: () => ({ name: "generateContent", args: [run.initiatedBy ?? ctx.userId, generateInput.parse(i)] }),
   };

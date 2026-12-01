@@ -130,3 +130,13 @@ describe("resilience", () => {
     expect(b.state).toBe("closed");
   });
 });
+
+describe("hosting address", () => {
+  const s = "x".repeat(32);
+  const base = { AUTH_SECRET: s, SIGNING_SECRET: s, WEBHOOK_SECRET: s, DATABASE_URL: "postgres://db" };
+  it("derives the public address from Vercel and lets an explicit APP_URL win", () => {
+    expect(parseEnv({ ...base, VERCEL_ENV: "preview", VERCEL_BRANCH_URL: "app-git-feat-team.vercel.app", VERCEL_URL: "app-abc.vercel.app" }).APP_URL).toBe("https://app-git-feat-team.vercel.app");
+    expect(parseEnv({ ...base, VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "app.example.com" }).APP_URL).toBe("https://app.example.com");
+    expect(parseEnv({ ...base, VERCEL_ENV: "preview", APP_URL: "https://custom.example.com", VERCEL_BRANCH_URL: "x.vercel.app" }).APP_URL).toBe("https://custom.example.com");
+  });
+});

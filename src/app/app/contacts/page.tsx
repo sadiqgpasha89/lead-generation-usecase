@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { CsvImport } from "@/components/client";
+import { CONTACT_CSV_HELP } from "@/modules/imports/csv-import";
+import { can } from "@/modules/governance/permissions";
 import { SavedViews } from "@/components/saved-views";
 import { country } from "@/components/domain";
 import { Badge, Card, Filters, Freshness, human, PageHeader, Pager, percent, Select, Status, Table, TextFilter } from "@/components/ui";
@@ -15,7 +18,9 @@ export default async function Contacts({ searchParams }: { searchParams: SearchP
   const { rows, hasMore } = await load(listContacts(ctx, query));
   return (
     <>
-      <PageHeader title="Contacts" description="Business contacts only, with source, verification and suppression state. Personal email addresses are rejected." />
+      <PageHeader title="Contacts" description="Business contacts only, with source, verification and suppression state. Personal email addresses are rejected.">
+        {can(ctx.role, "contact:write") && <CsvImport endpoint="contacts/import" label="Import contacts CSV" noun="contacts" columns={CONTACT_CSV_HELP} />}
+      </PageHeader>
       <Filters action="/app/contacts">
         <TextFilter name="q" label="Name or title" value={p.q} />
         <Select name="verification" label="Verification" value={p.verification} options={verificationEnum.enumValues.map((v) => [v, human(v)])} />

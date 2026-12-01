@@ -7,6 +7,7 @@ import { replyAgent, REPLY_CATEGORIES, type ReplyCategory } from "@/modules/agen
 import { runAgent } from "@/modules/agents/runtime";
 import { audit } from "@/modules/audit/service";
 import { authorize, can, type Ctx } from "@/modules/governance/permissions";
+import { ensureReplyThread } from "@/modules/inbox/service";
 import { suppress } from "@/modules/governance/suppression";
 import { createHandoff } from "@/modules/sales/handoff";
 import { scoreAccount } from "@/modules/scoring/service";
@@ -57,6 +58,7 @@ export async function recordReply(tx: Tx, organizationId: string, input: { outre
   }
   if (rule) await suppress(tx, { organizationId, actorType: "recipient" }, { contactId: m.contactId, reason: rule === "complaint" ? "Complaint reply" : "Unsubscribe reply", source: "reply" });
   await scoreAccount(tx, organizationId, m.accountId);
+  await ensureReplyThread(tx, organizationId, row.id);
   return { id: row.id, created: true };
 }
 
@@ -80,6 +82,7 @@ export async function classifyReply(organizationId: string, replyId: string, run
     // A model may only ever add protection, never remove it.
     if ((output.category === "unsubscribe" || output.category === "complaint") && reply.contactId) await suppress(tx, { organizationId, actorType: "agent" }, { contactId: reply.contactId, reason: `Reply classified as ${output.category}`, source: "reply_classifier" });
     if (reply.accountId) await scoreAccount(tx, organizationId, reply.accountId);
+    await ensureReplyThread(tx, organizationId, replyId);
   });
   if (!review && POSITIVE.includes(output.category)) await createHandoff(organizationId, replyId, runId);
   return { category: output.category, review };
@@ -94,6 +97,7 @@ export async function reviewReply(ctx: Ctx, replyId: string, category: ReplyCate
     await tx.update(replies).set({ category, reviewRequired: false, reviewedBy: ctx.userId, reviewedAt: new Date() }).where(eq(replies.id, replyId));
     if ((category === "unsubscribe" || category === "complaint" || category === "not_interested") && r.contactId) await suppress(tx, ctx, { contactId: r.contactId, reason: `Reviewed reply: ${category}`, source: "reply_review" });
     if (r.accountId) await scoreAccount(tx, ctx.organizationId, r.accountId);
+    await ensureReplyThread(tx, ctx.organizationId, replyId);
     await audit(tx, ctx, { action: "reply.reviewed", objectType: "reply", objectId: replyId, details: { category, previous: r.category } });
   });
   return { handoff: POSITIVE.includes(category) };

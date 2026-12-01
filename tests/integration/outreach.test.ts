@@ -24,7 +24,7 @@ const queued = async () => systemDb().select().from(outreachMessages).where(and(
 const message = async (id: string) => (await systemDb().select().from(outreachMessages).where(eq(outreachMessages.id, id)))[0]!;
 function recording(behaviour: (m: OutboundEmail) => Promise<{ providerMessageId: string }> = (m) => mockEmail.send(m)) {
   const sent: OutboundEmail[] = [];
-  const provider: EmailProvider = { name: "mock", simulated: true, send: async (m) => { sent.push(m); return behaviour(m); }, lookup: (k) => mockEmail.lookup(k) };
+  const provider: EmailProvider = { name: "mock", simulated: true, idempotentRetry: true, send: async (m) => { sent.push(m); return behaviour(m); }, lookup: (k) => mockEmail.lookup(k) };
   setEmailProvider(provider);
   return sent;
 }
@@ -90,7 +90,7 @@ describe("dispatch", () => {
   });
   it("blocks a real provider outside production", async () => {
     let called = false;
-    setEmailProvider({ name: "real", simulated: false, send: async () => { called = true; return { providerMessageId: "x1234" }; }, lookup: async () => null });
+    setEmailProvider({ name: "real", simulated: false, idempotentRetry: false, send: async () => { called = true; return { providerMessageId: "x1234" }; }, lookup: async () => null });
     const [m] = await queued();
     expect((await dispatchMessage(org.organizationId, m!.id, due(m!))).reasons).toContain("PROVIDER_NOT_ALLOWED");
     expect(called).toBe(false);

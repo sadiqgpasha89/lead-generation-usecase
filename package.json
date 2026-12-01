@@ -50,7 +50,13 @@
     "db:reset": "tsx --env-file-if-exists=.env.local scripts/reset.ts",
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.ts",
     "secrets:scan": "tsx scripts/secret-scan.ts",
-    "bootstrap": "tsx --env-file-if-exists=.env.local scripts/bootstrap-owner.ts"
+    "bootstrap": "tsx --env-file-if-exists=.env.local scripts/bootstrap-owner.ts",
+    "setup:real": "tsx scripts/setup-real.ts",
+    "catalogue:starter": "tsx --env-file-if-exists=.env.local scripts/starter-catalogue.ts",
+    "use:real": "cp .env.real .env.local && echo 'Using real-data settings (.env.real).'",
+    "use:demo": "cp .env.demo .env.local && echo 'Using demo settings (.env.demo).'",
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "vercel-build": "tsx scripts/migrate.ts && tsx scripts/seed-if-demo.ts && next build"
   },
   "overrides": {
     "@vercel/cli-auth": {

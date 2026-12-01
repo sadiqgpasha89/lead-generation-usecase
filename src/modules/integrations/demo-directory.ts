@@ -7,7 +7,7 @@ import { AppError } from "@/lib/errors";
  * It stands in for a licensed data provider and is unavailable outside demo mode.
  */
 export type DirectoryCompany = { ref: string; legalName: string; domain: string; countryCode: string; industry: string; employeeBand: string; technologies: string[] };
-export type DirectoryEvidence = { ref: string; kind: string; sourceName: string; sourceUrl: string; publishedDaysAgo: number; summary: string; confidence: number };
+export type DirectoryEvidence = { ref: string; kind: string; sourceName: string; sourceUrl: string; publishedDaysAgo: number; summary: string; confidence: number; usageNote?: string };
 export type DirectoryContact = { ref: string; fullName: string; businessEmail: string | null; jobTitle: string; seniority: string; countryCode: string; verification: "verified" | "provider_reported" | "unverified"; confidence: number };
 
 type Seed = [name: string, slug: string, country: string, industry: string, band: string, tech: string[], eventKind: string, eventDaysAgo: number];

@@ -1,16 +1,16 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import {
-  accounts, campaignExperiments, campaignJourneys, campaigns, contacts, journeyRuns,
+  accounts, campaignExperiments, campaignJourneys, campaigns, contacts, contentAssets, contentRevisions, journeyRuns, outreachMessages, replies,
   JOURNEY_NODE_TYPES, serviceOfferings, type JourneyNode,
 } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { blocked, conflict, invalid, notFound } from "@/lib/errors";
 import { campaignPlannerAgent } from "@/modules/agents/definitions";
+import { runAgentTracked } from "@/modules/agents/runtime";
 import { audit } from "@/modules/audit/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { isSuppressed } from "@/modules/governance/suppression";
-import { llm } from "@/modules/integrations/llm";
 
 export const plannerInput = z.object({
   serviceOfferingId: z.uuid(),
@@ -27,16 +27,7 @@ export async function proposeCampaignPlan(ctx: Ctx, input: z.infer<typeof planne
     if (!row) throw notFound("Service offering");
     return row;
   });
-  const payload = { serviceName: service.name, markets: input.markets, personas: input.personas, objective: input.objective };
-  const result = await llm().generate({
-    system: campaignPlannerAgent.system,
-    data: payload,
-    schema: campaignPlannerAgent.output,
-    maxTokens: campaignPlannerAgent.maxTokens,
-    timeoutMs: campaignPlannerAgent.timeoutMs,
-    offline: () => campaignPlannerAgent.offline(payload),
-  });
-  return result.output;
+  return runAgentTracked(ctx, "proposeCampaignPlan", campaignPlannerAgent, { serviceName: service.name, markets: input.markets, personas: input.personas, objective: input.objective });
 }
 
 export const journeyNodeSchema = z.object({
@@ -52,7 +43,9 @@ export const journeyInput = z.object({
   name: z.string().trim().min(3).max(150),
   campaignId: z.uuid().optional(),
   triggerType: z.enum(["signal", "form_submission", "campaign_enrollment", "reply", "schedule"]).default("campaign_enrollment"),
-  testMode: z.boolean().default(true),
+  // Journeys are a planning and simulation tool. Live execution does not exist yet, so a "live" journey would only
+  // pretend to run. Messages are sent exclusively through approved campaigns.
+  testMode: z.boolean().default(true).refine((v) => v, "Live journey execution is not available. Journeys run in test mode; sending happens through approved campaigns."),
   nodes: z.array(journeyNodeSchema).min(2).max(30),
 });
 
@@ -66,7 +59,25 @@ export function validateJourneyGraph(nodes: JourneyNode[]) {
   for (const n of nodes) {
     if (n.nextNodeId && !ids.has(n.nextNodeId)) throw invalid(`Node "${n.id}" points to unknown nextNodeId "${n.nextNodeId}".`);
     if (n.branchFalseNodeId && !ids.has(n.branchFalseNodeId)) throw invalid(`Node "${n.id}" points to unknown branchFalseNodeId "${n.branchFalseNodeId}".`);
+    if (n.type === "exit" && (n.nextNodeId || n.branchFalseNodeId)) throw invalid(`Exit node "${n.id}" cannot lead anywhere.`);
+    if (n.type !== "exit" && !n.nextNodeId) throw invalid(`Node "${n.id}" has no next step; every path must end at an exit node.`);
+    if (n.type !== "condition" && n.branchFalseNodeId) throw invalid(`Only condition nodes can have a false branch ("${n.id}").`);
   }
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const reachable = new Set<string>();
+  const onPath = new Set<string>();
+  const visit = (id: string): void => {
+    if (onPath.has(id)) throw invalid(`The journey loops back to node "${id}". Loops are not allowed; use an exit condition.`);
+    if (reachable.has(id)) return;
+    reachable.add(id);
+    onPath.add(id);
+    const n = byId.get(id)!;
+    for (const next of [n.nextNodeId, n.branchFalseNodeId]) if (next) visit(next);
+    onPath.delete(id);
+  };
+  visit(triggers[0]!.id);
+  const orphans = nodes.filter((n) => !reachable.has(n.id));
+  if (orphans.length) throw invalid(`These nodes cannot be reached from the trigger: ${orphans.map((n) => n.id).join(", ")}.`);
 }
 
 export async function saveJourney(ctx: Ctx, input: z.infer<typeof journeyInput>, journeyId?: string) {
@@ -203,8 +214,16 @@ export async function createExperiment(ctx: Ctx, input: z.infer<typeof experimen
   authorize(ctx, "campaign:write");
   if (input.variantAId === input.variantBId) throw invalid("Choose two different content assets for Variant A and Variant B.");
   return withTenant(ctx.organizationId, async (tx) => {
-    const [camp] = await tx.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.organizationId, ctx.organizationId), eq(campaigns.id, input.campaignId)));
+    const [camp] = await tx.select({ id: campaigns.id, status: campaigns.status, serviceOfferingId: campaigns.serviceOfferingId }).from(campaigns)
+      .where(and(eq(campaigns.organizationId, ctx.organizationId), eq(campaigns.id, input.campaignId))).for("update");
     if (!camp) throw notFound("Campaign");
+    // The variants become part of the approved version, so they can only be set while the campaign is still a draft.
+    if (camp.status !== "draft") throw conflict("Add an A/B experiment while the campaign is a draft; it becomes part of the approved version.");
+    const [existing] = await tx.select({ id: campaignExperiments.id }).from(campaignExperiments).where(and(eq(campaignExperiments.organizationId, ctx.organizationId), eq(campaignExperiments.campaignId, input.campaignId)));
+    if (existing) throw conflict("This campaign already has an experiment.");
+    const assets = await tx.select({ id: contentAssets.id, serviceOfferingId: contentAssets.serviceOfferingId }).from(contentAssets)
+      .where(and(eq(contentAssets.organizationId, ctx.organizationId), inArray(contentAssets.id, [input.variantAId, input.variantBId])));
+    if (assets.length !== 2 || assets.some((a) => a.serviceOfferingId !== camp.serviceOfferingId)) throw invalid("Both variants must be content from this campaign's service.");
     const [row] = await tx.insert(campaignExperiments).values({
       organizationId: ctx.organizationId,
       campaignId: input.campaignId,
@@ -223,13 +242,32 @@ export async function createExperiment(ctx: Ctx, input: z.infer<typeof experimen
   });
 }
 
+const MIN_SENDS_PER_VARIANT = 30;
+
+/** Counts come from what was actually sent and answered, never from stored counters. */
 export async function listExperiments(ctx: Ctx, campaignId?: string) {
   authorize(ctx, "data:read");
-  return withTenant(ctx.organizationId, (tx) =>
-    tx.select({ experiment: campaignExperiments, campaignName: campaigns.name }).from(campaignExperiments)
+  return withTenant(ctx.organizationId, async (tx) => {
+    const rows = await tx.select({ experiment: campaignExperiments, campaignName: campaigns.name }).from(campaignExperiments)
       .innerJoin(campaigns, eq(campaigns.id, campaignExperiments.campaignId))
       .where(and(eq(campaignExperiments.organizationId, ctx.organizationId), campaignId ? eq(campaignExperiments.campaignId, campaignId) : undefined))
-      .orderBy(desc(campaignExperiments.createdAt)).limit(50));
+      .orderBy(desc(campaignExperiments.createdAt)).limit(50);
+    const out = [];
+    for (const row of rows) {
+      const variants = [];
+      for (const v of row.experiment.variants) {
+        const revs = await tx.select({ id: contentRevisions.id }).from(contentRevisions).where(and(eq(contentRevisions.organizationId, ctx.organizationId), eq(contentRevisions.contentAssetId, v.contentAssetId)));
+        const msgs = revs.length ? await tx.select({ id: outreachMessages.id, status: outreachMessages.status }).from(outreachMessages)
+          .where(and(eq(outreachMessages.organizationId, ctx.organizationId), eq(outreachMessages.campaignId, row.experiment.campaignId), inArray(outreachMessages.contentRevisionId, revs.map((r) => r.id)))) : [];
+        const sent = msgs.filter((m) => ["sent", "delivered", "replied", "unsubscribed", "complained", "bounced"].includes(m.status));
+        const positive = sent.length ? (await tx.select({ id: replies.id }).from(replies).where(and(eq(replies.organizationId, ctx.organizationId), inArray(replies.outreachMessageId, sent.map((m) => m.id)), inArray(replies.category, ["positive_interest", "meeting_request", "information_request"])))).length : 0;
+        variants.push({ ...v, sends: sent.length, positiveReplies: positive });
+      }
+      const enough = variants.every((v) => v.sends >= MIN_SENDS_PER_VARIANT);
+      out.push({ ...row, experiment: { ...row.experiment, variants }, caution: enough ? "Observed counts only. A difference is not proof of cause." : `Too few sends for a reliable comparison (fewer than ${MIN_SENDS_PER_VARIANT} per variant). Treat as inconclusive.` });
+    }
+    return out;
+  });
 }
 
 export async function concludeExperiment(ctx: Ctx, id: string, winnerVariant: "A" | "B" | "inconclusive", reason: string): Promise<void> {

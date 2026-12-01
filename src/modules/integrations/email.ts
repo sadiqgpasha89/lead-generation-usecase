@@ -10,6 +10,12 @@ export interface EmailProvider {
   readonly name: string;
   /** True when no message can leave the system. */
   readonly simulated: boolean;
+  /**
+   * True only when a repeated send with the same idempotency key is guaranteed not to produce a second message
+   * (for example the provider honours an Idempotency-Key header, or lookup() can confirm). When false, an uncertain
+   * delivery is never re-sent automatically: it goes to a person.
+   */
+  readonly idempotentRetry: boolean;
   /** Must be idempotent for the same key. Throw PermanentError for rejections that must not be retried. */
   send(message: OutboundEmail): Promise<{ providerMessageId: string }>;
   /** Used to reconcile uncertain deliveries before any retry. */
@@ -20,6 +26,7 @@ const sent = new Map<string, string>();
 export const mockEmail: EmailProvider = {
   name: "mock",
   simulated: true,
+  idempotentRetry: true,
   async send(message) {
     const providerMessageId = `mock_${sha256(message.idempotencyKey).slice(0, 24)}`;
     sent.set(message.idempotencyKey, providerMessageId);
@@ -40,6 +47,8 @@ function httpEmailProvider(kind: "resend" | "http_smtp"): EmailProvider {
   return {
     name: kind,
     simulated: false,
+    // Resend documents Idempotency-Key support. A generic HTTP gateway makes no such promise, so it must not be assumed.
+    idempotentRetry: kind === "resend",
     async send(message) {
       if (!url || !apiKey) throw new AppError("PROVIDER_UNAVAILABLE", `Missing EMAIL_API_URL or EMAIL_API_KEY for ${kind}.`);
       const res = await breaker.run(() => withRetry(async () => {

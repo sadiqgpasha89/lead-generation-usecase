@@ -13,3 +13,5 @@ next-env.d.ts
 src/app/.well-known/
 coverage/
 .claude/
+.env.demo
+.env.real

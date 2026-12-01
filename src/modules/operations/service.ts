@@ -68,7 +68,7 @@ export async function resolveAlert(ctx: Ctx, id: string, reason?: string): Promi
   authorize(ctx, "agent:run");
   await withTenant(ctx.organizationId, async (tx) => {
     const rows = await tx.update(operationalAlerts)
-      .set({ status: "resolved", resolvedAt: new Date(), acknowledgedBy: ctx.userId, acknowledgedAt: sql`coalesce(${operationalAlerts.acknowledgedAt}, now())` })
+      .set({ status: "resolved", resolvedAt: new Date(), acknowledgedBy: sql`coalesce(${operationalAlerts.acknowledgedBy}, ${ctx.userId}::uuid)`, acknowledgedAt: sql`coalesce(${operationalAlerts.acknowledgedAt}, now())` })
       .where(and(eq(operationalAlerts.organizationId, ctx.organizationId), eq(operationalAlerts.id, id)))
       .returning({ id: operationalAlerts.id });
     if (!rows.length) throw notFound("Alert");
@@ -131,27 +131,34 @@ export async function replayDeadLetter(ctx: Ctx, id: string): Promise<{ status: 
     return row;
   });
 
-  if (dlq.jobType === "workflow") {
-    const runId = (dlq.payload as { runId?: string }).runId;
-    if (runId) {
-      const [run] = await withTenant(ctx.organizationId, (tx) => tx.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, runId)));
-      if (run?.status === "failed") {
-        const { retryRun } = await import("@/workflows/jobs");
-        await retryRun(ctx, runId);
+  try {
+    if (dlq.jobType === "workflow") {
+      const runId = (dlq.payload as { runId?: string }).runId;
+      if (runId) {
+        const [run] = await withTenant(ctx.organizationId, (tx) => tx.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, runId)));
+        if (run?.status === "failed") {
+          const { retryRun } = await import("@/workflows/jobs");
+          await retryRun(ctx, runId);
+        }
+        return { status: "replayed", targetId: runId };
       }
-      return { status: "replayed", targetId: runId };
+    } else if (dlq.jobType === "outreach") {
+      const messageId = (dlq.payload as { messageId?: string }).messageId;
+      if (messageId) {
+        // The message re-enters the queue; eligibility, suppression and approval are still re-checked at dispatch.
+        await withTenant(ctx.organizationId, async (tx) => {
+          await tx.update(outreachMessages).set({ status: "queued", failureCode: null, failureSafeMessage: null, scheduledAt: new Date(), attempts: 0 })
+            .where(and(eq(outreachMessages.organizationId, ctx.organizationId), eq(outreachMessages.id, messageId), eq(outreachMessages.status, "failed")));
+        });
+        return { status: "replayed", targetId: messageId };
+      }
     }
-  } else if (dlq.jobType === "outreach") {
-    const messageId = (dlq.payload as { messageId?: string }).messageId;
-    if (messageId) {
-      await withTenant(ctx.organizationId, async (tx) => {
-        await tx.update(outreachMessages).set({ status: "queued", failureCode: null, failureSafeMessage: null, scheduledAt: new Date() })
-          .where(and(eq(outreachMessages.organizationId, ctx.organizationId), eq(outreachMessages.id, messageId), eq(outreachMessages.status, "failed")));
-      });
-      return { status: "replayed", targetId: messageId };
-    }
+    return { status: "replayed" };
+  } catch (error) {
+    // A replay that did not happen must not leave the job looking handled.
+    await withTenant(ctx.organizationId, (tx) => tx.update(deadLetterJobs).set({ status: "pending", replayedBy: null, replayedAt: null }).where(eq(deadLetterJobs.id, id)).then(() => undefined));
+    throw error;
   }
-  return { status: "replayed" };
 }
 
 export const dismissDlqInput = z.object({ reason: z.string().trim().min(3).max(500) });

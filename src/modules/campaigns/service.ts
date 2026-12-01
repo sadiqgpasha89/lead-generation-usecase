@@ -4,7 +4,7 @@ import {
   accounts, approvals, audienceMembers, campaigns, campaignVersions, contacts, icpProfiles, icpVersions, organizations, outreachMessages, serviceOfferings, users,
 } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
-import { hashObject } from "@/lib/crypto";
+import { hashObject, sha256 } from "@/lib/crypto";
 import { blocked, conflict, invalid, notFound, AppError } from "@/lib/errors";
 import { audit } from "@/modules/audit/service";
 import { POLICY_VERSION } from "@/modules/governance/eligibility";
@@ -106,6 +106,7 @@ export async function submitCampaign(ctx: Ctx, campaignId: string): Promise<{ ap
       ...missingIcpFields(icp!).map((f) => `ICP is missing ${f}.`),
       ...(service!.status === "active" ? [] : ["The service offering is not approved."]),
       ...material.steps.filter((s) => !s.approved).map((s) => `Step ${s.stepNumber} content is not approved.`),
+      ...(material.experiment?.variants ?? []).filter((v) => !v.approved).map((v) => `A/B variant ${v.key} content is not approved.`),
       ...campaign.channelConfig.markets.filter((m) => !settings.allowedMarkets.includes(m)).map((m) => `Market ${m} is not enabled by organization policy.`),
       ...(settings.senderVerified ? [] : ["The sender identity is not verified."]),
       ...(settings.postalFooter.trim() ? [] : ["The sender identification footer is empty."]),
@@ -181,6 +182,13 @@ export async function decideApproval(ctx: Ctx, approvalId: string, input: z.infe
 
 const DAY_SECONDS = 86_400;
 
+/** Deterministic, stable split: the same recipient always lands in the same variant, whatever order messages are created in. */
+export function assignVariant<V extends { splitPercent: number }>(experiment: { id: string; variants: V[] }, contactId: string): V {
+  const bucket = parseInt(sha256(`${experiment.id}:${contactId}`).slice(0, 8), 16) % 100;
+  const [a, b] = experiment.variants as [V, V];
+  return bucket < a.splitPercent ? a : b;
+}
+
 /** Activates an approved campaign by writing one idempotent send intent per recipient and step. */
 export async function activateCampaign(ctx: Ctx, campaignId: string, now = new Date()): Promise<{ queued: number }> {
   authorize(ctx, "campaign:activate");
@@ -200,7 +208,9 @@ export async function activateCampaign(ctx: Ctx, campaignId: string, now = new D
       offset += step.delayDays;
       const scheduledAt = new Date(now.getTime() + offset * secondsPerDay * 1000);
       return members.map((m) => ({
-        organizationId: org, campaignId, campaignVersionId: ok.version.id, stepNumber: step.stepNumber, contentRevisionId: step.revisionId, accountId: m.accountId, contactId: m.contactId,
+        organizationId: org, campaignId, campaignVersionId: ok.version.id, stepNumber: step.stepNumber,
+        contentRevisionId: step.stepNumber === 1 && material.experiment ? assignVariant(material.experiment, m.contactId).revisionId : step.revisionId,
+        accountId: m.accountId, contactId: m.contactId,
         idempotencyKey: `${org}:${campaignId}:v${ok.version.version}:s${step.stepNumber}:${m.contactId}`, scheduledAt,
       }));
     });

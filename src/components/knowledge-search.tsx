@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { api } from "@/components/client";
+import { apiGet } from "@/components/client";
 import { Badge, Status } from "@/components/ui";
 
 type SearchHit = {
@@ -33,7 +33,7 @@ export function KnowledgeSearchBox({ services }: { services: [string, string][] 
     try {
       const qs = new URLSearchParams({ query: query.trim(), approvedOnly: String(approvedOnly) });
       if (serviceOfferingId) qs.set("serviceOfferingId", serviceOfferingId);
-      const data = await api<SearchHit[]>(`/api/v1/knowledge/search?${qs.toString()}`);
+      const data = await apiGet<SearchHit[]>(`/api/v1/knowledge/search?${qs.toString()}`);
       setHits(data);
     } catch (err) {
       setError((err as { message?: string }).message ?? "Search failed.");

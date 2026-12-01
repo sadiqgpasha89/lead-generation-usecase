@@ -79,14 +79,12 @@ export function UnsubscribeForm({ token }: { token: string }) {
 
 export function ForgotPasswordForm() {
   const [done, setDone] = useState(false);
-  const [devToken, setDevToken] = useState<string | null>(null);
   const [error, setError] = useState("");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
     try {
-      const res = await api<{ devToken?: string }>("/api/password-reset/request", { email: new FormData(e.currentTarget).get("email") });
-      setDevToken(res.devToken ?? null);
+      await api("/api/password-reset/request", { email: new FormData(e.currentTarget).get("email") });
       setDone(true);
     } catch (err) {
       setError((err as { message?: string }).message ?? "Unable to process request.");
@@ -95,8 +93,8 @@ export function ForgotPasswordForm() {
   if (done) {
     return (
       <div className="space-y-3 text-sm" role="status">
-        <p>If an active account matches that email, a single-use reset token has been generated.</p>
-        {devToken && <p className="rounded bg-amber-50 p-2 text-amber-900">Local/test reset link: <a className="link font-medium" href={`/reset-password/${encodeURIComponent(devToken)}`}>Open reset form</a></p>}
+        <p>If an active account matches that email, a single-use reset link has been created.</p>
+        <p className="text-slate-700">This workspace does not send email yet. Ask a workspace administrator for your link (Settings, Users, Reset link). On a local demo, the link is printed in the terminal running the app.</p>
       </div>
     );
   }

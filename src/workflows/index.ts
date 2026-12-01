@@ -1,6 +1,6 @@
 import type { GenerateInput } from "@/modules/content/service";
 import {
-  beginStep, classifyStep, contactsStep, discoverStep, draftStep, evidenceStep, failStep, finishStep, handoffStep, scoreStep, signalsStep, synthesizeStep,
+  beginStep, classifyStep, contactsStep, discoverStep, discoveryRunStep, draftStep, evidenceStep, failStep, finishStep, handoffStep, scoreStep, signalsStep, synthesizeStep,
 } from "./steps";
 
 /* Workflow definitions are orchestration only; all effects live in idempotent steps. Business state is in PostgreSQL. */
@@ -63,6 +63,18 @@ export async function salesHandoffWorkflow(org: string, runId: string, replyId: 
   try {
     const result = await handoffStep(org, replyId, runId);
     await finishStep(org, runId, result);
+  } catch (error) {
+    await failStep(org, runId, error instanceof Error ? error.message : "UNKNOWN");
+    throw error;
+  }
+}
+
+export async function discoveryRunWorkflow(org: string, runId: string, discoveryRunId: string, autoImport: boolean, userId: string | null) {
+  "use workflow";
+  if (!(await beginStep(org, runId))) return;
+  try {
+    await discoveryRunStep(org, discoveryRunId, autoImport, userId);
+    await finishStep(org, runId, { discoveryRunId });
   } catch (error) {
     await failStep(org, runId, error instanceof Error ? error.message : "UNKNOWN");
     throw error;

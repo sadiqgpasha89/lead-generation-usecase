@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "@/components/client";
+import { api, apiGet } from "@/components/client";
 import { Badge, dateTime, human, percent, Status } from "@/components/ui";
 import type { DiscoveredAccountItem, DiscoveryCriteria } from "@/db/schema";
 
@@ -86,10 +86,20 @@ export function DiscoveryHubClient({
     setError("");
     setNotice("");
     try {
-      const run = await api<RunSummary>("/api/v1/discovery/runs", { criteria, autoImport: false });
+      // The server queues a durable workflow and returns at once; poll its progress.
+      let run = await api<RunSummary>("/api/v1/discovery/runs", { criteria, autoImport: false });
       setActiveRun(run);
-      setSelectedRefs(run.results.filter((r) => r.duplicateStatus === "new" && !r.importedAccountId).map((r) => r.ref));
-      setNotice(`Discovery finished (${run.status}): ${run.totalFound} match(es) found.`);
+      for (let i = 0; i < 60 && ["queued", "running"].includes(run.status); i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        run = await apiGet<RunSummary>(`/api/v1/discovery/runs/${run.id}`);
+        setActiveRun(run);
+      }
+      if (["queued", "running"].includes(run.status)) {
+        setNotice("Discovery is still running in the background. Reload this page to see the result.");
+      } else {
+        setSelectedRefs(run.results.filter((r) => r.duplicateStatus === "new" && !r.importedAccountId).map((r) => r.ref));
+        setNotice(`Discovery ${run.status}: ${run.totalFound} match(es) found.`);
+      }
       router.refresh();
     } catch (err) {
       setError((err as { message?: string }).message ?? "Discovery failed.");
@@ -123,7 +133,7 @@ export function DiscoveryHubClient({
     setError("");
     try {
       const res = await api<{ inserted: number; duplicates: number; review: number }>(`/api/v1/discovery/runs/${activeRun.id}/import`, { refs: selectedRefs });
-      const refreshed = await api<RunSummary>(`/api/v1/discovery/runs/${activeRun.id}`);
+      const refreshed = await apiGet<RunSummary>(`/api/v1/discovery/runs/${activeRun.id}`);
       setActiveRun(refreshed);
       setSelectedRefs([]);
       setNotice(`Imported ${res.inserted} new account(s), ${res.duplicates} duplicate(s), ${res.review} queued for duplicate review.`);
@@ -248,7 +258,7 @@ export function DiscoveryHubClient({
                         <p className="font-medium">{r.legalName}</p>
                         <p className="text-xs text-slate-600">{r.domain}</p>
                       </td>
-                      <td>{r.countryCode} · {r.industry} ({r.employeeBand})</td>
+                      <td>{[r.countryCode || "Market unknown", r.industry || "Industry unknown"].join(" · ")}{r.employeeBand ? ` (${r.employeeBand} staff)` : ""}</td>
                       <td className="text-xs">{r.technologies.join(", ") || "—"}</td>
                       <td className="text-xs">{r.provider}<br />{dateTime(r.retrievedAt)}</td>
                       <td>{percent(r.confidence)}</td>

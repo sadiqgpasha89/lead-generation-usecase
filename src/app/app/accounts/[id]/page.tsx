@@ -75,13 +75,14 @@ export default async function Account({ params }: { params: Promise<{ id: string
             ])} />
           </Card>
         </div>
-        <div id="score"><Card title="Service fit and score" actions={write && d.latestScore ? (
+        <div id="score"><Card title="Service fit and score" actions={write && d.latestScore ? (<>
+          {d.latestScore.overrideId && <ActionButton small label="Release override" endpoint={`accounts/${id}/score/release`} reason confirm="Ends the manual override and recomputes the score from the rules." />}
           <ApiForm small trigger="Override score / Disqualify" endpoint={`accounts/${id}/score/override`} fields={[
             { name: "score", label: "Override score (0-100)", type: "number", required: true, value: d.latestScore.totalScore },
             { name: "label", label: "Qualification status", type: "select", required: true, options: ["Sales-ready", "MQL / Qualified", "Nurture", "Research", "Disqualified"].map((v) => [v, v]) },
             { name: "disqualificationReason", label: "Disqualification reason (if Disqualified)" },
             { name: "reason", label: "Audit reason", required: true },
-          ]} />
+          ]} /></>
         ) : undefined}>
           {d.latestScore ? (
             <>

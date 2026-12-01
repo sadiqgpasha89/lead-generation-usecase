@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { waitForSleep } from "@workflow/vitest";
 import { start } from "workflow/api";
 import { systemDb } from "@/db/client";
-import { accountFacts, accounts, agentRuns, campaigns, outreachMessages } from "@/db/schema";
+import { accountFacts, accounts, agentRuns, campaigns, discoveryRuns, outreachMessages } from "@/db/schema";
 import { createRun } from "@/modules/agents/runtime";
 import { researchAccountWorkflow } from "@/workflows";
 import { outreachSequenceWorkflow } from "@/workflows/outreach";
@@ -31,5 +31,16 @@ describe("durable workflows", () => {
     expect(await waitForSleep(run)).toBeTruthy();
     await run.cancel();
     await expect.poll(() => run.status, { timeout: 30_000 }).toBe("cancelled");
+  });
+
+  it("runs a discovery search as a durable workflow and records the result on the run", async () => {
+    const marketer = await org.as("marketer");
+    const { requestDiscoveryRun } = await import("@/workflows/jobs");
+    const { discoveryCriteriaSchema } = await import("@/modules/discovery/service");
+    const run = await requestDiscoveryRun(marketer, { criteria: discoveryCriteriaSchema.parse({ markets: ["AE"], excludeExisting: false, limit: 5 }), autoImport: false });
+    expect(run.status).toBe("queued"); // the request itself returned before any provider call
+    const [done] = await systemDb().select().from(discoveryRuns).where(eq(discoveryRuns.id, run.id));
+    expect(done!.status).toBe("completed");
+    expect(done!.totalFound).toBeGreaterThan(0);
   });
 });

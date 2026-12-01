@@ -188,7 +188,11 @@ export async function reconcile(organizationId: string, now = new Date(), staleA
   for (const m of rows) {
     const found = await emailProvider().lookup(m.idempotencyKey);
     if (found) await settle(organizationId, m.id, { status: "sent", providerMessageId: found.providerMessageId, failureCode: null, failureSafeMessage: null }, "outreach.reconciled_sent");
-    else if (m.attempts < MAX_ATTEMPTS) await settle(organizationId, m.id, { status: "queued", scheduledAt: now, sentAt: null }, "outreach.reconciled_requeued");
+    else if (!emailProvider().idempotentRetry) {
+      // Cannot prove the first attempt did not go out, and the provider cannot de-duplicate: a person decides.
+      await settle(organizationId, m.id, { status: "failed", failureCode: "DELIVERY_UNCONFIRMED", failureSafeMessage: "Delivery could not be confirmed and this provider cannot guarantee a safe retry. Check the provider, then replay from the dead-letter queue." }, "outreach.unconfirmed");
+      await recordDeadLetter(organizationId, { jobType: "outreach", jobKey: m.id, payload: { messageId: m.id }, errorCode: "DELIVERY_UNCONFIRMED", errorMessage: "Uncertain delivery on a provider without idempotent retry." });
+    } else if (m.attempts < MAX_ATTEMPTS) await settle(organizationId, m.id, { status: "queued", scheduledAt: now, sentAt: null }, "outreach.reconciled_requeued");
     else {
       await settle(organizationId, m.id, { status: "failed", failureCode: "RETRIES_EXHAUSTED", failureSafeMessage: "Delivery could not be confirmed." }, "outreach.failed");
       await recordDeadLetter(organizationId, { jobType: "outreach", jobKey: m.id, payload: { messageId: m.id }, errorCode: "RETRIES_EXHAUSTED", errorMessage: "Delivery could not be confirmed after max attempts." });

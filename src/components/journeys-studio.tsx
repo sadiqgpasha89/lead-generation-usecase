@@ -243,6 +243,7 @@ export function JourneysStudioClient({
                     </span>
                   ))}
                   {e.experiment.winnerVariant && <Badge tone="good">Winner: {e.experiment.winnerVariant}</Badge>}
+                  <span className="w-full text-slate-600">{(e as { caution?: string }).caution}</span>
                 </div>
               </li>
             ))}

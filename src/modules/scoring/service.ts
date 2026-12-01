@@ -59,9 +59,16 @@ export async function scoreAccount(tx: Tx, organizationId: string, accountId: st
   if (current?.inputHash === winner.result.inputHash) return results.map((r) => r.result);
   await tx.update(scoreSnapshots).set({ isLatest: false }).where(and(eq(scoreSnapshots.organizationId, org), eq(scoreSnapshots.accountId, accountId)));
   const r = winner.result;
+  // A manual override stays in force until someone releases it: a recomputation must not silently discard it.
+  const [override] = await tx.select().from(scoreOverrides)
+    .where(and(eq(scoreOverrides.organizationId, org), eq(scoreOverrides.accountId, accountId), isNull(scoreOverrides.releasedAt)))
+    .orderBy(desc(scoreOverrides.createdAt)).limit(1);
   await tx.insert(scoreSnapshots).values({
-    organizationId: org, accountId, contactId: r.bestContactId, icpVersionId: winner.versionId, scoreVersion: r.version, totalScore: r.total,
-    confidence: r.confidence, label: r.label, excluded: r.excluded, dimensions: r.dimensions, explanation: r.explanation, evidenceIds: r.evidenceIds, inputHash: r.inputHash, createdAt: now,
+    organizationId: org, accountId, contactId: r.bestContactId, icpVersionId: winner.versionId, scoreVersion: r.version,
+    totalScore: override ? override.overrideScore : r.total, confidence: r.confidence, label: override ? override.overrideLabel : r.label,
+    excluded: r.excluded || override?.overrideLabel === "Disqualified", dimensions: r.dimensions,
+    explanation: override ? overrideExplanation(override, r.total) : r.explanation, evidenceIds: r.evidenceIds, inputHash: r.inputHash,
+    computedScore: override ? r.total : null, overrideId: override?.id ?? null, createdAt: now,
   });
   return results.map((x) => x.result);
 }
@@ -119,33 +126,42 @@ export const overrideScoreInput = z.object({
   reason: z.string().trim().min(3, "Give a reason").max(500),
 });
 
+const overrideExplanation = (o: { overrideScore: number; overrideLabel: string; reason: string; disqualificationReason: string | null }, computed: number): string =>
+  `Manual override (${o.overrideScore}/100, ${o.overrideLabel}; rules computed ${computed}): ${o.reason}${o.disqualificationReason ? ` [Disqualified: ${o.disqualificationReason}]` : ""}`;
+
 export async function overrideAccountScore(ctx: Ctx, accountId: string, input: z.infer<typeof overrideScoreInput>): Promise<void> {
   authorize(ctx, "account:write");
   await withTenant(ctx.organizationId, async (tx) => {
     const [latest] = await tx.select().from(scoreSnapshots)
       .where(and(eq(scoreSnapshots.organizationId, ctx.organizationId), eq(scoreSnapshots.accountId, accountId), eq(scoreSnapshots.isLatest, true)))
-      .orderBy(desc(scoreSnapshots.createdAt)).limit(1);
+      .orderBy(desc(scoreSnapshots.createdAt)).limit(1).for("update");
     if (!latest) throw notFound("Latest score snapshot");
-    await tx.insert(scoreOverrides).values({
-      organizationId: ctx.organizationId,
-      accountId,
-      snapshotId: latest.id,
-      previousScore: latest.totalScore,
-      overrideScore: input.score,
-      previousLabel: latest.label,
-      overrideLabel: input.label,
-      disqualificationReason: input.disqualificationReason,
-      reason: input.reason,
-      overriddenBy: ctx.userId,
-    });
-    const excluded = input.label === "Disqualified" ? true : latest.excluded;
+    const computed = latest.computedScore ?? latest.totalScore;
+    // Only one override is in force at a time; the earlier one stays in the audit trail as released.
+    await tx.update(scoreOverrides).set({ releasedAt: new Date(), releasedBy: ctx.userId })
+      .where(and(eq(scoreOverrides.organizationId, ctx.organizationId), eq(scoreOverrides.accountId, accountId), isNull(scoreOverrides.releasedAt)));
+    const [created] = await tx.insert(scoreOverrides).values({
+      organizationId: ctx.organizationId, accountId, snapshotId: latest.id, previousScore: computed, overrideScore: input.score,
+      previousLabel: latest.label, overrideLabel: input.label, disqualificationReason: input.disqualificationReason, reason: input.reason, overriddenBy: ctx.userId,
+    }).returning();
     await tx.update(scoreSnapshots).set({
-      totalScore: input.score,
-      label: input.label,
-      excluded,
-      explanation: `Manual override (${input.score}/100 · ${input.label}): ${input.reason}${input.disqualificationReason ? ` [Disqualified: ${input.disqualificationReason}]` : ""}`,
+      totalScore: input.score, label: input.label, excluded: input.label === "Disqualified" ? true : latest.excluded,
+      computedScore: computed, overrideId: created!.id, explanation: overrideExplanation(created!, computed),
     }).where(eq(scoreSnapshots.id, latest.id));
-    await audit(tx, ctx, { action: "score.overridden", objectType: "account", objectId: accountId, reason: input.reason, details: { from: latest.totalScore, to: input.score, label: input.label } });
+    await audit(tx, ctx, { action: "score.overridden", objectType: "account", objectId: accountId, reason: input.reason, details: { computed, to: input.score, label: input.label } });
+  });
+}
+
+/** Ends the override and recomputes the score from the rules. */
+export async function releaseScoreOverride(ctx: Ctx, accountId: string, reason: string): Promise<void> {
+  authorize(ctx, "account:write");
+  await withTenant(ctx.organizationId, async (tx) => {
+    const released = await tx.update(scoreOverrides).set({ releasedAt: new Date(), releasedBy: ctx.userId })
+      .where(and(eq(scoreOverrides.organizationId, ctx.organizationId), eq(scoreOverrides.accountId, accountId), isNull(scoreOverrides.releasedAt))).returning({ id: scoreOverrides.id });
+    if (!released.length) throw notFound("Active override");
+    await tx.update(scoreSnapshots).set({ isLatest: false }).where(and(eq(scoreSnapshots.organizationId, ctx.organizationId), eq(scoreSnapshots.accountId, accountId)));
+    await scoreAccount(tx, ctx.organizationId, accountId);
+    await audit(tx, ctx, { action: "score.override_released", objectType: "account", objectId: accountId, reason });
   });
 }
 

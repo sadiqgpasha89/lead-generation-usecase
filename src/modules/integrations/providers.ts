@@ -2,6 +2,7 @@ import { z } from "zod";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { CircuitBreaker, withRetry } from "@/lib/resilience";
+import { enabledPublicSources, gdeltHeadlines, gdeltMeta, wikidataMeta, wikidataProfile, wikidataSearch } from "./public-data";
 import { demoDirectory, type DirectoryCompany, type DirectoryContact, type DirectoryEvidence } from "./demo-directory";
 
 export type ProviderCapability = "account_discovery" | "account_research" | "contact_enrichment" | "contact_verification" | "signal_detection";
@@ -13,6 +14,8 @@ export type ProviderMetadata = {
   readonly capabilities: readonly ProviderCapability[];
   readonly costPerRecordUsd: number;
   readonly rateLimitPerMin: number;
+  /** Starting confidence for records from this source; community or crawled data deserves less than a licensed feed. */
+  readonly defaultConfidence?: number;
 };
 
 export type DiscoveryFilter = {
@@ -32,7 +35,8 @@ export interface AccountDiscoveryProvider {
 
 export interface AccountResearchProvider {
   readonly meta: ProviderMetadata;
-  evidence(domain: string): Promise<DirectoryEvidence[]>;
+  /** `name` lets providers that look companies up by name confirm the match against the domain. */
+  evidence(domain: string, context?: { name: string }): Promise<DirectoryEvidence[]>;
 }
 
 export interface ContactEnrichmentProvider {
@@ -147,6 +151,20 @@ function createHttpProvider(): AccountDiscoveryProvider & AccountResearchProvide
   };
 }
 
+const wikidataProvider: AccountDiscoveryProvider & AccountResearchProvider = {
+  meta: wikidataMeta,
+  async health() {
+    return { ok: true, detail: "Public Wikidata API (no key). Partial coverage; CC0 data." };
+  },
+  search: (filter, limit) => wikidataSearch(filter, limit),
+  evidence: (domain, context) => (context ? wikidataProfile(domain, context.name) : Promise.resolve([])),
+};
+
+const gdeltProvider: AccountResearchProvider = {
+  meta: gdeltMeta,
+  evidence: (domain, context) => (context ? gdeltHeadlines(domain, context.name) : Promise.resolve([])),
+};
+
 let customDiscoveryProviders: AccountDiscoveryProvider[] | undefined;
 export const setDiscoveryProviders = (providers: AccountDiscoveryProvider[] | undefined): void => {
   customDiscoveryProviders = providers;
@@ -155,6 +173,25 @@ export const setDiscoveryProviders = (providers: AccountDiscoveryProvider[] | un
 export function getDiscoveryProviders(): AccountDiscoveryProvider[] {
   if (customDiscoveryProviders) return customDiscoveryProviders;
   const list: AccountDiscoveryProvider[] = [];
+  if (env().DATA_PROVIDER_URL) list.push(createHttpProvider());
+  if (enabledPublicSources().includes("wikidata")) list.push(wikidataProvider);
+  if (env().DEMO_MODE) list.push(demoProviders);
+  return list;
+}
+
+/** Sources consulted when an account is researched. Which ones apply to a given domain is decided by the caller. */
+export function getResearchProviders(): AccountResearchProvider[] {
+  const list: AccountResearchProvider[] = [];
+  if (env().DATA_PROVIDER_URL) list.push(createHttpProvider());
+  const sources = enabledPublicSources();
+  if (sources.includes("wikidata")) list.push(wikidataProvider);
+  if (sources.includes("gdelt")) list.push(gdeltProvider);
+  if (env().DEMO_MODE) list.push(demoProviders);
+  return list;
+}
+
+export function getEnrichmentProviders(): ContactEnrichmentProvider[] {
+  const list: ContactEnrichmentProvider[] = [];
   if (env().DATA_PROVIDER_URL) list.push(createHttpProvider());
   if (env().DEMO_MODE) list.push(demoProviders);
   return list;
