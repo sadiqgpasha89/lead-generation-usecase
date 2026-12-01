@@ -9,7 +9,7 @@ import { can, type Permission } from "@/modules/governance/permissions";
 
 const NAV: [string, [string, string, Permission?][]][] = [
   ["Overview", [["/app/overview", "Overview"], ["/app/analytics", "Analytics"]]],
-  ["Intelligence", [["/app/market-intelligence", "Market Intelligence"], ["/app/icp", "ICP Builder"], ["/app/accounts", "Accounts"], ["/app/contacts", "Contacts"], ["/app/signals", "Signals"], ["/app/leads", "Leads"]]],
+  ["Intelligence", [["/app/market-intelligence", "Market Intelligence"], ["/app/discovery", "Account Discovery"], ["/app/icp", "ICP Builder"], ["/app/accounts", "Accounts"], ["/app/contacts", "Contacts"], ["/app/signals", "Signals"], ["/app/leads", "Leads"]]],
   ["Campaigns", [["/app/campaigns", "Campaigns"], ["/app/content", "Content Studio"], ["/app/approvals", "Approvals"], ["/app/outreach", "Outreach"], ["/app/knowledge-base", "Knowledge Base"]]],
   ["Sales", [["/app/sales/pipeline", "Sales Pipeline"], ["/app/meetings", "Meetings"]]],
   ["Operations", [["/app/agents", "Agent Runs", "agent:read"], ["/app/operations", "Operations & Alerts", "agent:read"], ["/app/integrations", "Integrations"]]],

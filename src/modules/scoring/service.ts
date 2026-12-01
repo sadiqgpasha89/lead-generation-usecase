@@ -1,10 +1,13 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import {
-  accountContacts, accounts, contacts, icpProfiles, icpVersions, meetings, replies, scoreSnapshots, signalEvidence, signals,
+  accountContacts, accounts, contacts, icpProfiles, icpVersions, meetings, replies, scoreOverrides, scoreSnapshots, signalEvidence, signals, users,
 } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
+import { notFound } from "@/lib/errors";
+import { audit } from "@/modules/audit/service";
 import { authorize, can, type Ctx } from "@/modules/governance/permissions";
-import { computeScore, type ScoreResult } from "./engine";
+import { computeScore, computeScoreV2, type ScoreResult } from "./engine";
 
 /**
  * Scores one account against the current version of every active ICP and keeps the best result as "latest".
@@ -32,18 +35,23 @@ export async function scoreAccount(tx: Tx, organizationId: string, accountId: st
   const meetingRows = await tx.select({ id: meetings.id }).from(meetings).where(and(eq(meetings.organizationId, org), eq(meetings.accountId, accountId)));
   const positive = replyRows.filter((r) => ["positive_interest", "meeting_request", "information_request"].includes(r.category)).length;
 
-  const results = profiles.map(({ version, serviceId }) => ({
-    versionId: version.id,
-    result: computeScore({
+  const results = profiles.map(({ version, serviceId }) => {
+    const common = {
       serviceId,
       account: { countryCode: account.countryCode, industry: account.industry, employeeBand: account.employeeBand, technologies: account.technologies, status: account.status, domain: account.primaryDomain, dataConfidence: account.dataConfidence },
-      icp: { markets: version.markets, industries: version.industries, employeeBands: version.employeeBands, personas: version.personas, technologyIndicators: version.technologyIndicators, signalCategories: version.signalCategories, exclusions: version.exclusions, weights: version.scoringWeights },
       signals: signalRows.map((s) => ({ id: s.id, type: s.signalType, status: s.status, confidence: s.confidence, strength: s.strength, eventDate: s.eventDate, detectedAt: s.detectedAt, expiresAt: s.expiresAt, relevantServiceIds: s.relevantServiceIds, evidenceCount: evidence.find((x) => x.signalId === s.id)?.n ?? 0 })),
       contacts: people,
       engagement: { positiveReplies: positive, otherReplies: replyRows.length - positive, meetings: meetingRows.length },
       now,
-    }),
-  }));
+    };
+    const icpBase = { markets: version.markets, industries: version.industries, employeeBands: version.employeeBands, personas: version.personas, technologyIndicators: version.technologyIndicators, signalCategories: version.signalCategories, exclusions: version.exclusions };
+    return {
+      versionId: version.id,
+      result: version.scoringConfig
+        ? computeScoreV2({ ...common, icp: { ...icpBase, weights: version.scoringConfig.weights, thresholds: version.scoringConfig.thresholds } })
+        : computeScore({ ...common, icp: { ...icpBase, weights: version.scoringWeights } }),
+    };
+  });
   const winner = [...results].sort((a, b) => Number(a.result.excluded) - Number(b.result.excluded) || b.result.total - a.result.total || a.versionId.localeCompare(b.versionId))[0]!;
   const [current] = await tx.select().from(scoreSnapshots)
     .where(and(eq(scoreSnapshots.organizationId, org), eq(scoreSnapshots.accountId, accountId), eq(scoreSnapshots.isLatest, true)))
@@ -103,3 +111,61 @@ export type LeadRow = {
   accountId: string; account: string; country: string | null; score: number; label: string; confidence: number; explanation: string; excluded: boolean; serviceId: string; service: string;
   contactId: string | null; contact: string | null; jobTitle: string | null; owner: string | null; ownerId: string | null; signals: number; signalTypes: string | null; stage: string | null; ready: boolean;
 };
+
+export const overrideScoreInput = z.object({
+  score: z.coerce.number().int().min(0).max(100),
+  label: z.enum(["Sales-ready", "MQL / Qualified", "Nurture", "Research", "Disqualified", "Priority", "Qualified for review", "Nurture / monitor", "Low priority"]),
+  disqualificationReason: z.string().trim().max(300).optional(),
+  reason: z.string().trim().min(3, "Give a reason").max(500),
+});
+
+export async function overrideAccountScore(ctx: Ctx, accountId: string, input: z.infer<typeof overrideScoreInput>): Promise<void> {
+  authorize(ctx, "account:write");
+  await withTenant(ctx.organizationId, async (tx) => {
+    const [latest] = await tx.select().from(scoreSnapshots)
+      .where(and(eq(scoreSnapshots.organizationId, ctx.organizationId), eq(scoreSnapshots.accountId, accountId), eq(scoreSnapshots.isLatest, true)))
+      .orderBy(desc(scoreSnapshots.createdAt)).limit(1);
+    if (!latest) throw notFound("Latest score snapshot");
+    await tx.insert(scoreOverrides).values({
+      organizationId: ctx.organizationId,
+      accountId,
+      snapshotId: latest.id,
+      previousScore: latest.totalScore,
+      overrideScore: input.score,
+      previousLabel: latest.label,
+      overrideLabel: input.label,
+      disqualificationReason: input.disqualificationReason,
+      reason: input.reason,
+      overriddenBy: ctx.userId,
+    });
+    const excluded = input.label === "Disqualified" ? true : latest.excluded;
+    await tx.update(scoreSnapshots).set({
+      totalScore: input.score,
+      label: input.label,
+      excluded,
+      explanation: `Manual override (${input.score}/100 · ${input.label}): ${input.reason}${input.disqualificationReason ? ` [Disqualified: ${input.disqualificationReason}]` : ""}`,
+    }).where(eq(scoreSnapshots.id, latest.id));
+    await audit(tx, ctx, { action: "score.overridden", objectType: "account", objectId: accountId, reason: input.reason, details: { from: latest.totalScore, to: input.score, label: input.label } });
+  });
+}
+
+export async function listScoreOverrides(ctx: Ctx, accountId: string) {
+  authorize(ctx, "data:read");
+  return withTenant(ctx.organizationId, (tx) =>
+    tx.select({ override: scoreOverrides, actor: users.displayName }).from(scoreOverrides)
+      .leftJoin(users, eq(users.id, scoreOverrides.overriddenBy))
+      .where(and(eq(scoreOverrides.organizationId, ctx.organizationId), eq(scoreOverrides.accountId, accountId)))
+      .orderBy(desc(scoreOverrides.createdAt)).limit(20));
+}
+
+export function explainScoreDelta(current: { totalScore: number; dimensions: { key: string; label: string; points: number }[] }, previous?: { totalScore: number; dimensions: { key: string; label: string; points: number }[] } | null): string {
+  if (!previous) return "Initial score calculation.";
+  const diff = current.totalScore - previous.totalScore;
+  if (diff === 0) return "Score unchanged from previous snapshot.";
+  const changes = current.dimensions.map((d) => {
+    const prev = previous.dimensions.find((p) => p.key === d.key)?.points ?? 0;
+    const delta = d.points - prev;
+    return delta !== 0 ? `${d.label} (${delta > 0 ? `+${delta}` : delta})` : null;
+  }).filter((x): x is string => Boolean(x));
+  return `${diff > 0 ? `+${diff}` : diff} pts vs prior snapshot${changes.length ? `: ${changes.join(", ")}` : "."}`;
+}
