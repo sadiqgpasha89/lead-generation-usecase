@@ -1,4 +1,4 @@
-# Build status (2026-12-02 — Phase 1 Production Foundations)
+# Build status (2026-12-02 — Phase 6 Complete)
 
 ## Verified on this machine
 | Check | Result |
@@ -27,7 +27,7 @@
 | H. Inbound, Replies & Engagement Inbox | Mock + multi-provider email webhooks, deterministic opt-out/complaint detection, 13-label `replyAgent`, public Inbound Forms (`/inbound/[slug]` + `/app/inbound`), disclosed KB-grounded Qualification Chatbot with handoff & privacy deletion, and Unified Engagement Inbox (`/app/inbox`) with SLAs & escalation | — | Phase 4 (Done) |
 | I. Sales Pipeline & CRM | Kanban + Table pipeline (`/app/sales/pipeline`), stage transition history, tasks, notes, Sales Copilot (meeting prep/discovery/proposal outline), `CRMProvider` (demo + HTTP webhook) & `CalendarProvider` (no fabricated availability) | Live external CRM/Calendar credentials await vendor selection | Phase 4 (Done) |
 | J. Analytics & Attribution | Funnel conversion rates, idempotent `attribution_touches` sync, First-Touch / Last-Touch / Linear multi-touch attribution models (`/app/analytics`), data-completeness coverage & observed-vs-estimated disclosures, A/B experiment summary, AI spend, and baseline Agent Evaluations (`/api/v1/agents/evaluations`) | Channel/provider spend & ROI remain disclosed as unavailable until external billing feeds are connected | Phase 5 (Done) |
-| K. Advanced Growth Intelligence | Basic `/app/market-intelligence` signal rollup | No competitor intelligence monitoring, SEO/content strategy planner, webinar/event workflows, ABM target lists/tiers, or budget/forecasting modules | Phase 6 |
+| K. Advanced Growth Intelligence | Competitor profiles with verification freshness (`/app/market-intelligence`), Webinars & Executive Events with auto-linked registration forms, SEO & Editorial Content Planning, Account-Based Marketing (ABM) Tier 1–3 lists with buying committee coverage (`/app/abm`), Weighted Pipeline Forecast with explicit data-coverage disclosures, and `WebAnalyticsProvider` / `AdsProvider` typed contracts | Live web analytics & ads billing credentials await vendor selection | Phase 6 (Done) |
 
 ## Decisions still requiring business sign-off before live launch
 Service lines and substantiable proof points; target markets and lawful basis per jurisdiction; selected CRM, email provider, sending domain (SPF/DKIM/DMARC), licensed company/contact data vendor, calendar provider, identity provider (SSO/MFA), LLM vendor/budget, retention periods, and named launch approver.

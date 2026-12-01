@@ -592,3 +592,46 @@ export const agentEvaluations = pgTable("agent_evaluations", {
   schemaValidityRate: ratio("schema_validity_rate").notNull(), avgLatencyMs: integer("avg_latency_ms").notNull().default(0),
   notes: text("notes"), evaluatedBy: userRef("evaluated_by"), createdAt: createdAt(),
 }, (t) => [index("idx_agent_evals_org").on(t.organizationId, t.agentId, t.createdAt)]);
+
+/* ───── advanced growth intelligence (Phase 6) ───── */
+export const competitorProfiles = pgTable("competitor_profiles", {
+  id: id(), organizationId: orgId(), name: text("name").notNull(), domain: text("domain"),
+  positioning: text("positioning").notNull(),
+  strengths: json<string[]>("strengths", "[]"), differentiators: json<string[]>("differentiators", "[]"),
+  sourceUrl: text("source_url"), lastVerifiedAt: ts("last_verified_at").notNull().defaultNow(),
+  createdBy: userRef("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("uq_competitor_org_name").on(t.organizationId, t.name)]);
+
+export const abmLists = pgTable("abm_lists", {
+  id: id(), organizationId: orgId(), name: text("name").notNull(),
+  tier: text("tier").notNull().default("tier_1"),
+  serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id, { onDelete: "set null" }),
+  objective: text("objective"), createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [uniqueIndex("uq_abm_list_name").on(t.organizationId, t.name)]);
+
+export const abmListAccounts = pgTable("abm_list_accounts", {
+  organizationId: orgId(),
+  abmListId: uuid("abm_list_id").notNull().references(() => abmLists.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  notes: text("notes"), addedAt: ts("added_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.abmListId, t.accountId] }), index("idx_abm_accounts_org").on(t.organizationId, t.abmListId)]);
+
+export const marketingEvents = pgTable("marketing_events", {
+  id: id(), organizationId: orgId(), title: text("title").notNull(),
+  eventType: text("event_type").notNull().default("webinar"),
+  startsAt: ts("starts_at").notNull(),
+  serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id, { onDelete: "set null" }),
+  marketCode: text("market_code").notNull().default("IN"),
+  status: text("status").notNull().default("planned"),
+  registrationFormId: uuid("registration_form_id").references(() => inboundForms.id, { onDelete: "set null" }),
+  createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [index("idx_marketing_events_org").on(t.organizationId, t.startsAt)]);
+
+export const seoContentPlans = pgTable("seo_content_plans", {
+  id: id(), organizationId: orgId(), topic: text("topic").notNull(), targetKeyword: text("target_keyword").notNull(),
+  serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id, { onDelete: "set null" }),
+  funnelStage: text("funnel_stage").notNull().default("awareness"),
+  targetMonth: text("target_month").notNull(),
+  status: text("status").notNull().default("planned"),
+  createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [index("idx_seo_plans_org").on(t.organizationId, t.targetMonth)]);

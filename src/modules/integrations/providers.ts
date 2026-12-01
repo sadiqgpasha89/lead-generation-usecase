@@ -50,6 +50,18 @@ export interface SignalProvider {
   fetchEvents(domain: string): Promise<DirectoryEvidence[]>;
 }
 
+export interface WebAnalyticsProvider {
+  readonly name: string;
+  readonly configured: boolean;
+  fetchAccountPageviews(domain: string, sinceIso: string): Promise<{ configured: boolean; sessions: number | null; note: string }>;
+}
+
+export interface AdsProvider {
+  readonly name: string;
+  readonly configured: boolean;
+  fetchCampaignSpend(sinceIso: string): Promise<{ configured: boolean; spendUsd: number | null; currency: string; note: string }>;
+}
+
 const demoMeta: ProviderMetadata = {
   id: "demo_directory",
   displayName: "Fictional Demo Directory",

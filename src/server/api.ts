@@ -23,6 +23,7 @@ import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } fr
 import * as icp from "@/modules/icp/service";
 import * as inbound from "@/modules/inbound/service";
 import * as inbox from "@/modules/inbox/service";
+import * as intelligence from "@/modules/intelligence/service";
 import * as journeys from "@/modules/campaigns/journeys";
 import * as knowledgeRag from "@/modules/knowledge/rag";
 import { syncOpportunityToCrm } from "@/modules/integrations/crm";
@@ -202,6 +203,18 @@ get("analytics/attribution", (ctx, { query }) => {
 body("analytics/attribution/sync", empty, (ctx) => syncWorkspaceTouches(ctx));
 get("agents/evaluations", (ctx) => listAgentEvaluations(ctx));
 body("agents/evaluations/run", empty, (ctx) => runBaselineAgentEvaluations(ctx));
+
+/* phase 6 advanced intelligence: competitors, ABM, events, SEO, forecast */
+get("competitors", (ctx) => intelligence.listCompetitors(ctx));
+body("competitors", intelligence.competitorInput, (ctx, d) => intelligence.createCompetitor(ctx, d), 201);
+get("abm/lists", (ctx) => intelligence.listAbmOverview(ctx));
+body("abm/lists", intelligence.abmListInput, (ctx, d) => intelligence.createAbmList(ctx, d), 201);
+body("abm/lists/:id/accounts", z.object({ accountId: z.uuid(), notes: z.string().max(300).optional() }), async (ctx, d, [id]) => (await intelligence.addAccountToAbmList(ctx, id!, d.accountId, d.notes), done), 201);
+get("events", (ctx) => intelligence.listMarketingEvents(ctx));
+body("events", intelligence.eventInput, (ctx, d) => intelligence.createMarketingEvent(ctx, d), 201);
+get("seo/plans", (ctx) => intelligence.listSeoPlans(ctx));
+body("seo/plans", intelligence.seoPlanInput, (ctx, d) => intelligence.createSeoPlan(ctx, d), 201);
+get("analytics/forecast", (ctx) => intelligence.computePipelineForecast(ctx));
 
 /** Literal segments win over parameters; ":id" matches only UUIDs, so malformed ids are simply not found. */
 function match(method: string, segments: string[]): { route: Route; params: string[] } | null {
