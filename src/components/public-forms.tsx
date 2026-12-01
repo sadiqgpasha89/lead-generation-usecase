@@ -16,7 +16,9 @@ export function LoginForm({ demoAccounts }: { demoAccounts: [string, string][] }
       window.location.assign("/app/overview");
     } catch (err) {
       const message = (err as { message?: string }).message;
-      setError(message?.includes("Too many") ? message : "Email or password is incorrect.");
+      // A rejected origin is a wrong address in the browser, not a wrong password.
+      if (message?.toLowerCase().includes("invalid origin")) setError(`Sign-in is not allowed from ${window.location.origin}. Open the app at the address set in APP_URL (locally: http://localhost:3000).`);
+      else setError(message?.includes("Too many") ? message : "Email or password is incorrect.");
       setBusy(false);
     }
   }

@@ -42,33 +42,29 @@ The embedded database allows one process at a time: stop the server before `db:*
 ## Documentation
 
 - [Status, acceptance coverage and known limitations](docs/STATUS.md)
+- [Phased execution roadmap](docs/product/roadmap.md)
+- [Architecture gap matrix & dependency map](docs/architecture/gap-matrix.md)
 - [Architecture decisions](docs/architecture-decisions.md)
 - [Deployment and operations runbook](docs/runbook.md)
 - [Demo script](docs/client/demo-script.md), [POC plan](docs/client/poc-plan.md), [client presentation](docs/client/presentation.html)
 
 ---
 
-# Original build kit
+# Background & Design Reference
 
-A build-ready product, architecture, engineering and deployment context pack for a production-grade B2B lead-generation and supervised autonomous-marketing platform for a company like KAN Infocom.
+This repository originated from a product, architecture, engineering and deployment specification for a production-grade B2B lead-generation and supervised autonomous-marketing platform for KAN Infocom, and is being evolved phase-by-phase toward production readiness. See `docs/STATUS.md` for what is currently verified and what remains gated.
 
-> This is an implementation specification, not a completed application. Claude Code should implement the application, tests, migrations, integrations and deployment artifacts. Production deployment requires KAN-owned Vercel, database, LLM, CRM, email and data-provider accounts and credentials.
+## Core Design Documents Present in Repository
 
-## Read in this order
-
-1. `CLAUDE.md` — mandatory instructions for Claude Code.
+1. `CLAUDE.md` — engineering guardrails and invariants.
 2. `lead-generation-plan.md` — product vision, scope, operating model and end-to-end plan.
-3. `product-requirements.md` — roles, requirements and user stories.
-4. `architecture.md` — system boundaries, stack and architecture decisions.
-5. `frontend-spec.md` and `backend-spec.md` — UI and server-side implementation contracts.
-6. `agent-specifications.md` and `workflows.md` — agent contracts and durable workflows.
-7. `database-schema.sql` and `api-contracts.md` — persistence and API requirements.
-8. `domain-model.md` — shared business vocabulary and lifecycle rules.
-9. `project-structure.md` — recommended source-code layout and module boundaries.
-10. `integrations.md` and `security-compliance.md` — external systems, privacy and safety controls.
-11. `testing-qa.md`, `acceptance-criteria.md`, `implementation-roadmap.md` and `IMPLEMENTATION_TASKS.md` — build and verify.
-12. `deployment-vercel.md` — deployment and operations runbook.
-13. `openapi.yaml`, `prompts/` and `seed-data/` — API contract, reusable prompt contracts and draft service catalogue.
+3. `architecture.md` — system boundaries, stack and architecture decisions.
+4. `frontend-spec.md` and `backend-spec.md` — UI and server-side implementation contracts.
+5. `agent-specifications.md` — agent contracts and safety boundaries.
+6. `database-schema.sql` — initial SQL schema reference (active schema lives in `src/db/schema.ts` and `drizzle/`).
+7. `security-compliance.md` — privacy, RBAC, and safety controls.
+8. `acceptance-criteria.md` and `IMPLEMENTATION_TASKS.md` — acceptance baseline.
+9. `deployment-vercel.md` and `docs/runbook.md` — deployment and operations runbooks.
 
 ## Product definition
 
