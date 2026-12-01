@@ -9,6 +9,7 @@ import * as accounts from "@/modules/accounts/service";
 import * as admin from "@/modules/admin/service";
 import { cancelRun, getRun } from "@/modules/agents/runtime";
 import { analyticsQuery, exportAnalytics } from "@/modules/analytics/service";
+import { getAttributionReport, listAgentEvaluations, runBaselineAgentEvaluations, syncWorkspaceTouches, type AttributionModel } from "@/modules/analytics/attribution";
 import { resolveSession } from "@/modules/auth/context";
 import * as campaigns from "@/modules/campaigns/service";
 import * as catalogue from "@/modules/catalogue/service";
@@ -194,6 +195,13 @@ body("settings", admin.settingsInput, async (ctx, d) => (await admin.updateSetti
 body("integrations/:key/test", empty, (ctx, _d, [key]) => admin.testIntegration(ctx, key!));
 body("views", admin.savedViewInput, async (ctx, d) => (await admin.saveView(ctx, d), done), 201);
 get("analytics/export", async (ctx, { query }) => csv("analytics.csv", await exportAnalytics(ctx, analyticsQuery.parse(query))));
+get("analytics/attribution", (ctx, { query }) => {
+  const model = (["first_touch", "last_touch", "linear"].includes(query.model ?? "") ? query.model : "linear") as AttributionModel;
+  return getAttributionReport(ctx, model);
+});
+body("analytics/attribution/sync", empty, (ctx) => syncWorkspaceTouches(ctx));
+get("agents/evaluations", (ctx) => listAgentEvaluations(ctx));
+body("agents/evaluations/run", empty, (ctx) => runBaselineAgentEvaluations(ctx));
 
 /** Literal segments win over parameters; ":id" matches only UUIDs, so malformed ids are simply not found. */
 function match(method: string, segments: string[]): { route: Route; params: string[] } | null {
