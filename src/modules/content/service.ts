@@ -9,6 +9,7 @@ import { audit } from "@/modules/audit/service";
 import { invalidateCampaignsUsingContent } from "@/modules/campaigns/invalidate";
 import { currentServiceVersion } from "@/modules/catalogue/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
+import { searchKnowledgeBase } from "@/modules/knowledge/rag";
 import { reviewContent } from "./qa";
 
 export const generateInput = z.object({
@@ -29,14 +30,22 @@ export async function generationContext(organizationId: string, serviceOfferingI
 
 export async function generateDraft(organizationId: string, userId: string, runId: string, input: GenerateInput): Promise<{ assetId: string }> {
   const { service, version, brandVoice } = await generationContext(organizationId, input.serviceOfferingId);
+  const kbHits = await searchKnowledgeBase(
+    { organizationId, userId, role: "marketer", requestId: runId },
+    { query: `${service.name} ${input.persona} ${input.title}`, serviceOfferingId: service.id, approvedOnly: true, limit: 3 },
+  ).catch(() => []);
   const output = await runAgent(organizationId, runId, "draft", contentAgent, {
     serviceName: service.name, serviceDescription: version.description ?? "", persona: input.persona, tone: input.tone, cta: input.cta, step: input.step, claims: version.approvedClaims, brandVoice,
   });
   const qaResult = reviewContent({ ...output, approvedClaims: version.approvedClaims, prohibitedClaims: version.prohibitedClaims });
   return withTenant(organizationId, async (tx) => {
     const [asset] = await tx.insert(contentAssets).values({ organizationId, serviceOfferingId: service.id, contentType: "email", title: input.title, persona: input.persona, createdBy: userId }).returning({ id: contentAssets.id });
-    await tx.insert(contentRevisions).values({ organizationId, contentAssetId: asset!.id, version: 1, ...output, qaResult, promptVersion: contentAgent.promptVersion, modelMetadata: { runId }, createdBy: userId });
-    await audit(tx, { organizationId, userId }, { action: "content.generated", objectType: "content_asset", objectId: asset!.id, details: { runId, verdict: qaResult.verdict } });
+    await tx.insert(contentRevisions).values({
+      organizationId, contentAssetId: asset!.id, version: 1, ...output, qaResult, promptVersion: contentAgent.promptVersion,
+      modelMetadata: { runId, knowledgeSources: kbHits.map((k) => ({ assetId: k.assetId, title: k.title, version: k.version })) },
+      createdBy: userId,
+    });
+    await audit(tx, { organizationId, userId }, { action: "content.generated", objectType: "content_asset", objectId: asset!.id, details: { runId, verdict: qaResult.verdict, kbCount: kbHits.length } });
     return { assetId: asset!.id };
   });
 }

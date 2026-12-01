@@ -12,7 +12,10 @@ import { createHandoff } from "@/modules/sales/handoff";
 import { scoreAccount } from "@/modules/scoring/service";
 
 export const POSITIVE: ReplyCategory[] = ["positive_interest", "meeting_request", "information_request"];
-const REVIEW_ALWAYS: ReplyCategory[] = ["complaint", "unknown", "unsubscribe", "wrong_person", "referral", "objection"];
+const REVIEW_ALWAYS: ReplyCategory[] = [
+  "complaint", "unknown", "unsubscribe", "wrong_person", "referral", "objection",
+  "security_privacy_concern", "pricing_negotiation",
+];
 const REVIEW_THRESHOLD = 0.8;
 
 /** Opt-outs and complaints are detected by rules, before and independently of any model. */

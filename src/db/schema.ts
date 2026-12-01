@@ -102,9 +102,21 @@ export const serviceOfferingVersions = pgTable("service_offering_versions", {
 export const knowledgeAssets = pgTable("knowledge_assets", {
   id: id(), organizationId: orgId(), title: text("title").notNull(), assetType: text("asset_type").notNull(),
   serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id), status: text("status").notNull().default("draft"),
+  version: integer("version").notNull().default(1), industry: text("industry"), accessLevel: text("access_level").notNull().default("workspace"),
+  expiresAt: ts("expires_at"),
   body: text("body"), sourceUrl: text("source_url"), approvedClaims: json<Claim[]>("approved_claims", "[]"),
   createdBy: userRef("created_by"), approvedBy: userRef("approved_by"), approvedAt: ts("approved_at"), createdAt: createdAt(), updatedAt: updatedAt(),
 });
+export const knowledgeChunks = pgTable("knowledge_chunks", {
+  id: id(), organizationId: orgId(), knowledgeAssetId: uuid("knowledge_asset_id").notNull().references(() => knowledgeAssets.id, { onDelete: "cascade" }),
+  serviceOfferingId: uuid("service_offering_id").references(() => serviceOfferings.id, { onDelete: "set null" }),
+  assetType: text("asset_type").notNull(), chunkIndex: integer("chunk_index").notNull(),
+  content: text("content").notNull(), keywords: json<string[]>("keywords", "[]"),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("uq_kb_chunk_idx").on(t.knowledgeAssetId, t.chunkIndex),
+  index("idx_kb_chunks_org_svc").on(t.organizationId, t.serviceOfferingId),
+]);
 export const icpProfiles = pgTable("icp_profiles", {
   id: id(), organizationId: orgId(), serviceOfferingId: uuid("service_offering_id").notNull().references(() => serviceOfferings.id),
   name: text("name").notNull(), status: text("status").notNull().default("draft"), currentVersion: integer("current_version").notNull().default(1),
@@ -335,6 +347,41 @@ export const approvals = pgTable("approvals", {
   requestedBy: userRef("requested_by"), approverUserId: userRef("approver_user_id"), decisionReason: text("decision_reason"),
   riskSummary: jsonb("risk_summary").$type<RiskSummary>().notNull(), expiresAt: ts("expires_at").notNull(), decidedAt: ts("decided_at"), createdAt: createdAt(),
 }, (t) => [index("idx_approvals_org_status").on(t.organizationId, t.status, t.createdAt), index("idx_approvals_object").on(t.organizationId, t.objectId)]);
+
+export const JOURNEY_NODE_TYPES = [
+  "trigger", "condition", "delay", "email", "human_approval", "ai_personalization", "crm_update", "notification", "exit",
+] as const;
+export type JourneyNode = {
+  id: string;
+  type: (typeof JOURNEY_NODE_TYPES)[number];
+  label: string;
+  config: Record<string, unknown>;
+  nextNodeId?: string | null;
+  branchFalseNodeId?: string | null;
+};
+export const campaignJourneys = pgTable("campaign_journeys", {
+  id: id(), organizationId: orgId(), campaignId: uuid("campaign_id").references(() => campaigns.id, { onDelete: "set null" }),
+  name: text("name").notNull(), triggerType: text("trigger_type").notNull().default("campaign_enrollment"),
+  status: text("status").notNull().default("draft"), testMode: boolean("test_mode").notNull().default(true),
+  nodes: json<JourneyNode[]>("nodes", "[]"), createdBy: userRef("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+}, (t) => [index("idx_journeys_org").on(t.organizationId, t.status)]);
+export const journeyRuns = pgTable("journey_runs", {
+  id: id(), organizationId: orgId(), journeyId: uuid("journey_id").notNull().references(() => campaignJourneys.id, { onDelete: "cascade" }),
+  accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  currentNodeId: text("current_node_id"), status: text("status").notNull().default("running"),
+  testMode: boolean("test_mode").notNull().default(true),
+  stepLog: json<{ nodeId: string; type: string; outcome: string; at: string }[]>("step_log", "[]"),
+  startedAt: ts("started_at").notNull().defaultNow(), finishedAt: ts("finished_at"),
+}, (t) => [index("idx_journey_runs_org").on(t.organizationId, t.journeyId, t.startedAt)]);
+
+export type ExperimentVariant = { key: "A" | "B"; label: string; contentAssetId: string; splitPercent: number; sends: number; positiveReplies: number };
+export const campaignExperiments = pgTable("campaign_experiments", {
+  id: id(), organizationId: orgId(), campaignId: uuid("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  name: text("name").notNull(), hypothesis: text("hypothesis").notNull(), primaryKpi: text("primary_kpi").notNull().default("positive_reply_rate"),
+  variants: json<ExperimentVariant[]>("variants", "[]"), status: text("status").notNull().default("draft"),
+  winnerVariant: text("winner_variant"), createdBy: userRef("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+}, (t) => [index("idx_experiments_campaign").on(t.organizationId, t.campaignId)]);
 
 /* ───── outreach, replies, suppression ───── */
 export const outreachMessages = pgTable("outreach_messages", {

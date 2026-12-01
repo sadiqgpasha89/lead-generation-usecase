@@ -36,7 +36,7 @@ export function verifyWebhook(rawBody: string, header: string | null, now = new 
 export type WebhookOutcome = { duplicate: boolean; replyId: string | null; organizationId: string };
 
 /** Processes one verified event. Deduplication and its effects commit together, so a failed attempt can be redelivered. */
-export async function processWebhook(provider: "mock-email", rawBody: string, signature: string | null, now = new Date()): Promise<WebhookOutcome> {
+export async function processWebhook(provider: string, rawBody: string, signature: string | null, now = new Date()): Promise<WebhookOutcome> {
   verifyWebhook(rawBody, signature, now);
   let json: unknown;
   try {

@@ -1,4 +1,5 @@
 import { ActionButton, ApiForm, type Field } from "@/components/client";
+import { KnowledgeSearchBox } from "@/components/knowledge-search";
 import { Badge, Card, PageHeader, Status, Table } from "@/components/ui";
 import { load, pageSession } from "@/lib/page";
 import { listKnowledge, serviceCatalogue } from "@/modules/catalogue/service";
@@ -22,9 +23,22 @@ export default async function Knowledge() {
     <>
       <PageHeader title="Knowledge Base" description="The service catalogue, claim library and approved reference material that content generation is allowed to use.">
         {write && <ApiForm primary trigger="Add service" endpoint="services" fields={serviceFields()} />}
-        {can(ctx.role, "content:write") && <ApiForm trigger="Add knowledge asset" endpoint="knowledge" fields={[{ name: "title", label: "Title", required: true }, { name: "assetType", label: "Type", type: "select", required: true, options: [["capability", "Capability"], ["proof_point", "Proof point"], ["brand_voice", "Brand voice"], ["policy", "Policy"]] }, { name: "serviceOfferingId", label: "Service (optional)", type: "select", options: services.map((s) => [s.service.id, s.service.name]) }, { name: "body", label: "Content", type: "textarea", required: true }, { name: "sourceUrl", label: "Source URL", type: "url" }]} />}
+        {can(ctx.role, "content:write") && <ApiForm trigger="Add knowledge asset" endpoint="knowledge" fields={[
+          { name: "title", label: "Title", required: true },
+          { name: "assetType", label: "Type", type: "select", required: true, options: [
+            ["capability", "Capability"], ["proof_point", "Proof point"], ["case_study", "Case study"],
+            ["playbook", "Industry playbook"], ["faq", "FAQ"], ["objection_handling", "Objection handling"],
+            ["pricing_guidance", "Pricing guidance (restricted)"], ["brand_voice", "Brand voice"], ["policy", "Policy"],
+          ] },
+          { name: "serviceOfferingId", label: "Service (optional)", type: "select", options: services.map((s) => [s.service.id, s.service.name]) },
+          { name: "industry", label: "Industry (optional)" },
+          { name: "accessLevel", label: "Access level", type: "select", options: [["workspace", "Workspace"], ["restricted", "Restricted (Managers/Admin)"]] },
+          { name: "body", label: "Content (automatically chunked & indexed)", type: "textarea", required: true },
+          { name: "sourceUrl", label: "Source URL", type: "url" },
+        ]} />}
       </PageHeader>
       <div className="space-y-4">
+        <KnowledgeSearchBox services={services.map((s) => [s.service.id, s.service.name])} />
         <div className="grid gap-4 md:grid-cols-2">{services.map((s) => (
           <Card key={s.service.id} title={s.service.name} actions={<>
             <Status value={s.service.status} />
