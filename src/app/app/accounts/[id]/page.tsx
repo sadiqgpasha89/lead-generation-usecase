@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AskAssistant } from "@/components/ask-assistant";
 import { ActionButton, ApiForm, AutoRefresh } from "@/components/client";
 import { country, options, ScoreBreakdown, signalOptions } from "@/components/domain";
 import { Badge, Card, date, dateTime, Empty, Facts, Freshness, human, PageHeader, percent, Score, SourceLink, Status, Table } from "@/components/ui";
@@ -122,6 +123,7 @@ export default async function Account({ params }: { params: Promise<{ id: string
         <div id="contacts"><Card title="Contacts" actions={can(ctx.role, "contact:write") ? <ApiForm small trigger="Add contact" endpoint="contacts" extra={{ accountId: id }} fields={[{ name: "fullName", label: "Full name", required: true }, { name: "jobTitle", label: "Job title" }, { name: "businessEmail", label: "Business email", type: "email" }, { name: "countryCode", label: "Country code" }, { name: "sourceNote", label: "Where did this come from?", required: true }]} /> : undefined}>
           <Table caption="Contacts" head={["Name", "Role", "Verification", "Confidence"]} rows={d.contacts.map((c) => [<Link key="l" className="link" href={`/app/contacts/${c.id}`}>{can(ctx.role, "contact:read_pii") ? c.name : `${c.name.split(" ")[0]} •••`}</Link>, c.jobTitle ?? "Unknown", <Status key="s" value={c.verification} />, percent(c.confidence)])} />
         </Card></div>
+        {can(ctx.role, "agent:run") && <div id="assistant"><Card title="Ask the context assistant"><AskAssistant accountId={id} /></Card></div>}
         <div id="signals"><Card title="Signals">
           <Table caption="Signals" head={["Signal", "Event date", "Confidence", "Review"]} rows={d.signals.map((s) => [<Link key="l" className="link" href={`/app/signals/${s.id}`}>{s.title}</Link>, date(s.eventDate), percent(s.confidence), <Status key="s" value={s.status} />])} />
         </Card></div>

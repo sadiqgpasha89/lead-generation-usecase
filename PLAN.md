@@ -17,7 +17,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 | Context Hub / graph | Source records + facts per account/contact | Partial | Entity resolution review queue beyond dedupe, relationship graph, field-level lineage UI |
 | Enrichment & data quality | Provider interfaces, dedupe | Partial | Provider waterfall with spend limits, quality dashboard, survivorship rules |
 | Workflows | Durable outreach/research workflows, approvals | Partial | No-code builder, triggers on intent/signal, dry-run |
-| AI assistant & agents | 5 bounded agents, RAG over knowledge base | Partial | Context-hub assistant with citations over accounts/signals/intent |
+| AI assistant & agents | 5 bounded agents, RAG over knowledge base | Partial | Cross-account questions, live-model verification |
 | MCP server | None | **M3 done (read-only)** | OAuth for per-user login, contact tools, staged write tools |
 | Connector framework | CRM/email/LLM adapters | Partial | OAuth + field mapping, sync cursors, Salesforce/HubSpot |
 | Enterprise admin | Policies, audit, users | Partial | Data residency, SAML, retention for accounts/contacts |
@@ -32,7 +32,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M5 Contact enrichment waterfall (ordered providers, budget, breaker, replay-safe attempts, conservative merge) and data-quality dashboard (see `docs/enrichment.md`); firmographic waterfall deferred
 - [x] M6 Workflow automation on signal/intent triggers: versions, dry run, rollback, pause, rate limits, dead-letter and retry, internal actions only (see `docs/workflows.md`); more triggers and external actions deferred
 - [x] M7a HubSpot company connector (preview-then-apply sync, owned-property policy, lifecycle protection, signed webhook, MCP `get_crm_context`; see `docs/hubspot.md`). Not yet run against a live portal.
-- [ ] M7b Context Hub conversational assistant
+- [x] M7b Context assistant: grounded, cited Q&A per account with deterministic evidence retrieval and code-enforced grounding (see `docs/assistant.md`); cross-account questions and committee/contact data deferred
 - [x] M8 OIDC single sign-on with DNS-verified domains and enforcement, SCIM 2.0 user provisioning, retention policies with preview, legal hold and audited runs (see `docs/identity.md`, `docs/retention.md`). Not verified against a live identity provider; SAML, groups, MFA and data residency deferred
 
 ## Production data policy

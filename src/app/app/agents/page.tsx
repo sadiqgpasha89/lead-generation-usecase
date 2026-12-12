@@ -3,7 +3,7 @@ import { AutoRefresh } from "@/components/client";
 import { Card, dateTime, Filters, human, PageHeader, Select, Status, Table } from "@/components/ui";
 import { runStatusEnum } from "@/db/schema";
 import { flatParams, load, pageSession, type SearchParams } from "@/lib/page";
-import { AGENTS } from "@/modules/agents/definitions";
+import { AGENTS as CORE_AGENTS, contextAnswerAgent } from "@/modules/agents/definitions";
 import { listRuns } from "@/modules/agents/runtime";
 
 export const metadata = { title: "Agent Runs" };
@@ -24,7 +24,7 @@ export default async function Agents({ searchParams }: { searchParams: SearchPar
           ])} />
         </Card>
         <Card title="Registered agents">
-          <Table caption="Agents" head={["Agent", "Purpose", "May read", "Forbidden", "Prompt", "Limit"]} rows={AGENTS.map((a) => [<span key="n"><strong>{a.name}</strong><span className="block text-xs">{a.id} v{a.version}</span></span>, a.purpose, a.reads.join(", "), a.forbidden.join("; "), a.promptVersion, `${a.maxTokens} tokens, ${a.timeoutMs / 1000}s`])} />
+          <Table caption="Agents" head={["Agent", "Purpose", "May read", "Forbidden", "Prompt", "Limit"]} rows={[...CORE_AGENTS, contextAnswerAgent].map((a) => [<span key="n"><strong>{a.name}</strong><span className="block text-xs">{a.id} v{a.version}</span></span>, a.purpose, a.reads.join(", "), a.forbidden.join("; "), a.promptVersion, `${a.maxTokens} tokens, ${a.timeoutMs / 1000}s`])} />
         </Card>
       </div>
     </>

@@ -29,6 +29,7 @@ import * as crm from "@/modules/crm/service";
 import * as enrichment from "@/modules/enrichment/service";
 import * as intent from "@/modules/intent/service";
 import * as quality from "@/modules/quality/service";
+import * as assistant from "@/modules/assistant/service";
 import * as sso from "@/modules/identity/sso";
 import * as scim from "@/modules/identity/scim";
 import * as retention from "@/modules/retention/service";
@@ -284,6 +285,9 @@ body("identity/sso/domains/:id/remove", empty, async (ctx, _d, [id]) => (await s
 get("identity/scim/tokens", (ctx) => scim.listScimTokens(ctx));
 body("identity/scim/tokens", scim.scimTokenInput, (ctx, d) => scim.createScimToken(ctx, d), 201);
 body("identity/scim/tokens/:id/revoke", empty, async (ctx, _d, [id]) => (await scim.revokeScimToken(ctx, id!), done));
+
+/* context assistant */
+body("assistant/ask", assistant.askInput, (ctx, d) => assistant.ask(ctx, d));
 
 /* data retention */
 get("retention", (ctx) => retention.getRetention(ctx));
