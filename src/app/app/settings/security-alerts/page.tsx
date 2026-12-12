@@ -2,7 +2,7 @@ import { ActionButton, ApiForm } from "@/components/client";
 import { SettingsNav } from "@/components/settings-nav";
 import { Badge, Card, dateTime, Empty, PageHeader, Table } from "@/components/ui";
 import { load, pageSession } from "@/lib/page";
-import { FAILED_THRESHOLD, listWebhooks, RULES, type RuleId } from "@/modules/security/alerts";
+import { FAILED_THRESHOLD, getEmailAlerts, listWebhooks, RULES, type RuleId } from "@/modules/security/alerts";
 
 export const metadata = { title: "Security alerts" };
 const TONE = { sent: "good", pending: "info", failed: "warn", dead: "bad" } as const;
@@ -10,6 +10,7 @@ const TONE = { sent: "good", pending: "info", failed: "warn", dead: "bad" } as c
 export default async function SecurityAlerts() {
   const { ctx } = await pageSession();
   const { webhooks, deliveries } = await load(listWebhooks(ctx));
+  const mail = await load(getEmailAlerts(ctx));
   const ruleOptions = (Object.keys(RULES) as RuleId[]).map((k): [string, string] => [k, RULES[k].label]);
   return (
     <>
@@ -34,6 +35,22 @@ export default async function SecurityAlerts() {
             ])} />
           ) : <Empty title="No webhooks">Add an endpoint to be told about legal holds, two-factor resets, SSO changes, role changes and repeated failed sign-ins.</Empty>}
           <p className="mt-3 text-sm text-slate-600">Each request carries <code>x-kan-signature: t=…,v1=…</code>, the HMAC-SHA256 of <code>&quot;t.body&quot;</code> with your secret, and a stable <code>x-kan-delivery</code> id. Reject old timestamps and ignore ids you have seen. Failed deliveries are retried up to five times with growing delays. Repeated failed sign-ins means {FAILED_THRESHOLD} or more in an hour for one member. Changes made through the app trigger a check immediately; other events are picked up by the daily run or &quot;Check and send now&quot;.</p>
+        </Card>
+        <Card title="Email alerts">
+          <p className="mb-3 text-sm text-slate-600">
+            Email every active owner and administrator when a selected event happens. Messages name the event and time and link to the security events page; they hold no reasons or member details.
+            {" "}Status: {mail.rules.length ? <Badge tone="good">On for {mail.rules.length} rule{mail.rules.length === 1 ? "" : "s"}</Badge> : <Badge tone="neutral">Off</Badge>}.
+            {" "}{mail.simulated ? "Email is in mock mode here: messages are recorded, not delivered." : mail.sender ? "Sender is configured." : "No sender address is configured (SYSTEM_EMAIL_FROM), so nothing can be sent."}
+          </p>
+          <ApiForm primary trigger="Choose email rules" endpoint="security/alerts/email" success="Email alert rules saved." fields={[
+            { name: "rules", label: "Email me about", type: "multi", options: ruleOptions, help: "Leave empty to turn email alerts off. Only events after you save are emailed." },
+            { name: "reason", label: "Reason", required: true },
+          ]} />
+          <div className="mt-3">
+            <Table caption="Alert emails" empty="No alert emails yet." head={["When", "Rule", "Status", "Attempts", "Last error"]} rows={mail.recent.map((d) => [
+              dateTime(d.createdAt), RULES[d.rule as RuleId]?.label ?? d.rule, <Badge key="s" tone={TONE[d.status as keyof typeof TONE] ?? "neutral"}>{d.status}</Badge>, d.attempts, d.lastError ?? "—",
+            ])} />
+          </div>
         </Card>
         <Card title="Recent deliveries">
           <Table caption="Alert deliveries" empty="Nothing delivered yet." head={["When", "Rule", "Status", "Attempts", "Last error"]} rows={deliveries.map((d) => [

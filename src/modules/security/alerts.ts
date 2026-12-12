@@ -1,13 +1,15 @@
-import { and, asc, desc, eq, gte, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { systemDb } from "@/db/client";
-import { alertDeliveries, alertWebhooks, auditLogs, authEvents, memberships, users } from "@/db/schema";
+import { alertDeliveries, alertEmailDeliveries, alertWebhooks, organizations, auditLogs, authEvents, memberships, users } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { decryptSecret, encryptSecret, hmac, randomToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { AppError, conflict, invalid, notFound } from "@/lib/errors";
 import { log } from "@/lib/logger";
 import { audit } from "@/modules/audit/service";
+import { readSettings } from "@/modules/governance/kill-switch";
+import { emailProvider, providerAllowed } from "@/modules/integrations/email";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 
 /**
@@ -125,13 +127,20 @@ async function failedSignInEvents(org: string, since: Date): Promise<Candidate[]
   return rows.map((r) => ({ eventKey: `failed:${r.userId}:${bucket}`, rule: "failed_sign_ins" as const, at: new Date(), payload: { event: "failed_sign_ins", userId: r.userId, failures: r.n, windowMinutes: 60 } }));
 }
 
-/** Finds new matching events for every enabled webhook of the organization and queues one delivery per webhook and event. Idempotent. */
+type Sub = { rules: string[]; cursor: Date };
+
+/** Finds new matching events and queues one delivery per subscriber (webhook, or owner/admin for email) and event. Idempotent. */
 export async function queueAlerts(org: string): Promise<number> {
-  const hooks = await withTenant(org, (tx) => tx.select().from(alertWebhooks).where(and(eq(alertWebhooks.organizationId, org), eq(alertWebhooks.enabled, true))));
-  if (!hooks.length) return 0;
-  const oldest = new Date(Math.min(...hooks.map((h) => h.cursorAt.getTime())));
-  const wantsFailures = hooks.some((h) => h.rules.includes("failed_sign_ins"));
-  const failed = wantsFailures ? await failedSignInEvents(org, oldest) : []; // outside the tenant transaction: it reads the global sign-in table
+  const { hooks, settings } = await withTenant(org, async (tx) => ({
+    hooks: await tx.select().from(alertWebhooks).where(and(eq(alertWebhooks.organizationId, org), eq(alertWebhooks.enabled, true))),
+    settings: (await readSettings(tx, org)).settings,
+  }));
+  const email = settings.alertEmail && settings.alertEmail.rules.length ? { rules: settings.alertEmail.rules, cursor: new Date(settings.alertEmail.since) } : null;
+  const subs: Sub[] = [...hooks.map((h) => ({ rules: h.rules, cursor: h.cursorAt })), ...(email ? [email] : [])];
+  if (!subs.length) return 0;
+  const oldest = new Date(Math.min(...subs.map((h) => h.cursor.getTime())));
+  const failed = subs.some((x) => x.rules.includes("failed_sign_ins")) ? await failedSignInEvents(org, oldest) : []; // outside the tenant transaction: it reads the global sign-in table
+  const recipients = email ? await alertRecipients(org) : [];
   let queued = 0;
   await withTenant(org, async (tx) => {
     const entries = await tx.select().from(auditLogs).where(and(eq(auditLogs.organizationId, org), gte(auditLogs.createdAt, oldest))).orderBy(asc(auditLogs.createdAt)).limit(500);
@@ -139,15 +148,28 @@ export async function queueAlerts(org: string): Promise<number> {
       ...entries.flatMap((e) => { const rule = ruleFor(e.action); return rule ? [{ eventKey: `audit:${e.id}`, rule, at: e.createdAt, payload: { event: e.action, auditId: e.id, actorUserId: e.actorUserId, objectType: e.objectType, objectId: e.objectId, outcome: e.outcome } }] : []; }),
       ...failed,
     ];
-    for (const h of hooks) {
-      for (const c of candidates) {
-        if (!h.rules.includes(c.rule) || c.at <= h.cursorAt) continue;
-        const r = await tx.insert(alertDeliveries).values({ organizationId: org, webhookId: h.id, eventKey: c.eventKey, rule: c.rule, payload: { ...c.payload, at: c.at.toISOString(), organizationId: org, rule: c.rule } }).onConflictDoNothing().returning({ id: alertDeliveries.id });
+    const full = (c: Candidate) => ({ ...c.payload, at: c.at.toISOString(), organizationId: org, rule: c.rule });
+    for (const h of hooks) for (const c of candidates) {
+      if (!h.rules.includes(c.rule) || c.at <= h.cursorAt) continue;
+      const r = await tx.insert(alertDeliveries).values({ organizationId: org, webhookId: h.id, eventKey: c.eventKey, rule: c.rule, payload: full(c) }).onConflictDoNothing().returning({ id: alertDeliveries.id });
+      if (r.length) queued++;
+    }
+    if (email) for (const c of candidates) {
+      if (!email.rules.includes(c.rule) || c.at <= email.cursor) continue;
+      for (const userId of recipients) {
+        const r = await tx.insert(alertEmailDeliveries).values({ organizationId: org, userId, eventKey: c.eventKey, rule: c.rule, payload: full(c) }).onConflictDoNothing().returning({ id: alertEmailDeliveries.id });
         if (r.length) queued++;
       }
     }
   });
   return queued;
+}
+
+/** Active owners and administrators: the people security notices go to. */
+async function alertRecipients(org: string): Promise<string[]> {
+  const rows = await systemDb().select({ id: users.id }).from(memberships).innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(eq(memberships.organizationId, org), eq(memberships.status, "active"), inArray(memberships.role, ["owner", "admin"]), eq(users.status, "active")));
+  return rows.map((r) => r.id);
 }
 
 async function post(hook: { url: string; secretSealed: string }, deliveryId: string, payload: Record<string, unknown>): Promise<void> {
@@ -183,11 +205,87 @@ export async function sendDue(org: string, limit = 20): Promise<{ sent: number; 
   return { sent, failed };
 }
 
+/* ───── email ───── */
+
+export const emailInput = z.object({ rules: z.array(z.enum(ruleIds)), reason: z.string().trim().min(3, "Give a reason").max(500) });
+
+/** Which rules send an email to the organization's owners and administrators. An empty list turns it off. Turning rules on never replays earlier events. */
+export async function setEmailAlerts(ctx: Ctx, input: z.infer<typeof emailInput>): Promise<void> {
+  authorize(ctx, "integration:manage");
+  await withTenant(ctx.organizationId, async (tx) => {
+    const org = await readSettings(tx, ctx.organizationId, true);
+    const rules = [...new Set(input.rules)];
+    const before = org.settings.alertEmail?.rules ?? [];
+    const widened = rules.some((r) => !before.includes(r));
+    const next = rules.length ? { rules, since: widened || !org.settings.alertEmail ? new Date().toISOString() : org.settings.alertEmail.since } : undefined;
+    const { alertEmail: _old, ...rest } = org.settings;
+    await tx.update(organizations).set({ settings: next ? { ...rest, alertEmail: next } : rest }).where(eq(organizations.id, ctx.organizationId));
+    await audit(tx, ctx, { action: "alerts.email_updated", objectType: "organization", objectId: ctx.organizationId, reason: input.reason, details: { before, after: rules } });
+  });
+}
+
+export async function getEmailAlerts(ctx: Ctx) {
+  authorize(ctx, "integration:manage");
+  return withTenant(ctx.organizationId, async (tx) => {
+    const org = (await readSettings(tx, ctx.organizationId)).settings;
+    const recent = await tx.select({ id: alertEmailDeliveries.id, rule: alertEmailDeliveries.rule, status: alertEmailDeliveries.status, attempts: alertEmailDeliveries.attempts, lastError: alertEmailDeliveries.lastError, createdAt: alertEmailDeliveries.createdAt })
+      .from(alertEmailDeliveries).where(eq(alertEmailDeliveries.organizationId, ctx.organizationId)).orderBy(desc(alertEmailDeliveries.createdAt)).limit(20);
+    return { rules: org.alertEmail?.rules ?? [], sender: env().SYSTEM_EMAIL_FROM ?? null, simulated: emailProvider().simulated, recent };
+  });
+}
+
+export const EMAIL_FROM_FALLBACK = "security-alerts@localhost.invalid";
+
+export function renderEmail(rule: RuleId, payload: Record<string, unknown>, orgName: string): { subject: string; text: string } {
+  const label = RULES[rule].label;
+  return {
+    subject: `[KAN Growth Engine] Security alert: ${label}`,
+    text: [
+      `A security-relevant event happened in ${orgName}.`, "", `What: ${label}`, `Event: ${String(payload.event)}`, `When (UTC): ${String(payload.at)}`, "",
+      "Review who did it and the details in the app:", `${env().APP_URL}/app/settings/security-events`, "",
+      "You receive this because you are an owner or administrator and security alert emails are turned on. This message contains no personal data beyond what you can see in the app.",
+    ].join("\n"),
+  };
+}
+
+async function sendDueEmails(org: string, limit = 20): Promise<{ sent: number; failed: number }> {
+  const due = await withTenant(org, async (tx) => ({
+    rows: await tx.select({ d: alertEmailDeliveries }).from(alertEmailDeliveries).where(and(eq(alertEmailDeliveries.organizationId, org), or(eq(alertEmailDeliveries.status, "pending"), eq(alertEmailDeliveries.status, "failed")), lte(alertEmailDeliveries.nextAttemptAt, new Date()))).orderBy(asc(alertEmailDeliveries.createdAt)).limit(limit),
+    name: (await tx.select({ n: organizations.name }).from(organizations).where(eq(organizations.id, org)))[0]?.n ?? "your organization",
+  }));
+  if (!due.rows.length) return { sent: 0, failed: 0 };
+  const provider = emailProvider();
+  const recipients = await systemDb().select({ id: users.id, email: users.email, status: users.status }).from(users).where(inArray(users.id, due.rows.map((r) => r.d.userId)));
+  const active = new Set(await alertRecipients(org));
+  let sent = 0, failed = 0;
+  for (const { d } of due.rows) {
+    const to = recipients.find((r) => r.id === d.userId);
+    try {
+      if (!active.has(d.userId) || !to) { await withTenant(org, (tx) => tx.update(alertEmailDeliveries).set({ status: "dead", lastError: "Recipient is no longer an active owner or administrator." }).where(eq(alertEmailDeliveries.id, d.id))); continue; }
+      if (!providerAllowed(provider)) throw new AppError("FORBIDDEN", "Real email is not enabled in this environment.");
+      const from = env().SYSTEM_EMAIL_FROM ?? (provider.simulated ? EMAIL_FROM_FALLBACK : null);
+      if (!from) throw new AppError("PROVIDER_UNAVAILABLE", "SYSTEM_EMAIL_FROM is not set.");
+      const m = renderEmail(d.rule as RuleId, d.payload, due.name);
+      await provider.send({ idempotencyKey: `alert-email:${d.id}`, from, to: to.email, subject: m.subject, text: m.text, headers: { "x-kan-alert": d.rule } });
+      await withTenant(org, (tx) => tx.update(alertEmailDeliveries).set({ status: "sent", attempts: d.attempts + 1, sentAt: new Date(), lastError: null }).where(eq(alertEmailDeliveries.id, d.id)));
+      sent++;
+    } catch (error) {
+      const attempts = d.attempts + 1;
+      const delay = (BACKOFF_MIN[Math.min(attempts - 1, BACKOFF_MIN.length - 1)]! * 60_000) * (0.8 + Math.random() * 0.4);
+      await withTenant(org, (tx) => tx.update(alertEmailDeliveries).set({ status: attempts >= MAX_ATTEMPTS ? "dead" : "failed", attempts, nextAttemptAt: new Date(Date.now() + delay), lastError: error instanceof AppError ? error.message.slice(0, 200) : "Unexpected error." }).where(eq(alertEmailDeliveries.id, d.id)));
+      failed++;
+    }
+  }
+  return { sent, failed };
+}
+
 /** Queue and send. Safe to call from anywhere; never throws. Cheap when no webhook is enabled. */
 export async function dispatchAlerts(org: string): Promise<{ queued: number; sent: number; failed: number }> {
   try {
     const queued = await queueAlerts(org);
-    return { queued, ...(await sendDue(org)) };
+    const hooks = await sendDue(org);
+    const mail = await sendDueEmails(org);
+    return { queued, sent: hooks.sent + mail.sent, failed: hooks.failed + mail.failed };
   } catch (error) {
     log.error("alert dispatch failed", { organizationId: org, errorName: (error as Error).name });
     return { queued: 0, sent: 0, failed: 0 };

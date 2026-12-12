@@ -134,6 +134,13 @@
       "when": 1797097220300,
       "tag": "0018_alert_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797097447700,
+      "tag": "0019_alert_email",
+      "breakpoints": true
     }
   ]
 }
