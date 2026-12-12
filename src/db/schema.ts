@@ -710,11 +710,12 @@ export const enrichmentAttempts = pgTable("enrichment_attempts", {
 ]);
 
 /* ───── workflow automation (enterprise GTM brief, milestone M6) ───── */
-export type WorkflowTrigger = "signal_accepted" | "intent_trend";
+export type WorkflowTrigger = "signal_accepted" | "intent_trend" | "account_status_changed" | "contact_coverage_gap";
 export type WorkflowConditions = {
   minFitScore?: number; countries?: string[]; industries?: string[];
   signalTypes?: string[]; minSignalConfidence?: number;
   intentTopicIds?: string[]; minIntentScore?: number; trends?: ("new" | "rising")[];
+  toStatuses?: string[];
 };
 export type WorkflowAction =
   | { type: "create_task"; title: string; body?: string; assignTo: "account_owner" | "unassigned" | { userId: string } }
@@ -722,7 +723,7 @@ export type WorkflowAction =
   | { type: "assign_owner"; userId: string }
   | { type: "enrich_contacts" };
 export type WorkflowDefinition = { conditions: WorkflowConditions; actions: WorkflowAction[] };
-export type WorkflowEvent = { trigger: WorkflowTrigger; accountId: string; refId: string; summary: string; signalType?: string; confidence?: number; topicId?: string; score?: number; trend?: string };
+export type WorkflowEvent = { trigger: WorkflowTrigger; accountId: string; refId: string; summary: string; signalType?: string; confidence?: number; topicId?: string; score?: number; trend?: string; fromStatus?: string; toStatus?: string };
 export type WorkflowActionResult = { index: number; type: string; status: "done" | "skipped" | "failed"; detail: string };
 
 export const workflows = pgTable("workflows", {

@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  accounts, audienceLists, memberships, scoreSnapshots, users, workflowRuns, workflows, workflowTasks, workflowVersions,
+  accounts, accountStatusEnum, audienceLists, memberships, scoreSnapshots, users, workflowRuns, workflows, workflowTasks, workflowVersions,
   type WorkflowAction, type WorkflowActionResult, type WorkflowDefinition, type WorkflowEvent, type WorkflowTrigger,
 } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
@@ -16,7 +16,7 @@ import { authorize, can, type Ctx } from "@/modules/governance/permissions";
  * No action here sends external communication, calls an outside URL or changes CRM data; those need their own
  * approval design and are intentionally not part of this module. Models never evaluate conditions.
  */
-export const TRIGGERS = ["signal_accepted", "intent_trend"] as const satisfies readonly WorkflowTrigger[];
+export const TRIGGERS = ["signal_accepted", "intent_trend", "account_status_changed", "contact_coverage_gap"] as const satisfies readonly WorkflowTrigger[];
 export const MAX_ATTEMPTS = 3;
 export const MAX_ACTIONS = 5;
 /** Accounts in these states are never acted on, whatever the rule says. */
@@ -32,6 +32,7 @@ export const conditionsSchema = z.object({
   intentTopicIds: z.array(z.uuid()).max(30).optional(),
   minIntentScore: z.coerce.number().int().min(0).max(100).optional(),
   trends: z.array(z.enum(["new", "rising"])).max(2).optional(),
+  toStatuses: z.array(z.enum(accountStatusEnum.enumValues)).max(7).optional(),
 }).strict().transform((c) => Object.fromEntries(Object.entries(c).filter(([, v]) => !(Array.isArray(v) && v.length === 0))) as typeof c);
 
 export const actionSchema = z.discriminatedUnion("type", [
@@ -43,13 +44,21 @@ export const actionSchema = z.discriminatedUnion("type", [
 
 export const definitionSchema = z.object({ conditions: conditionsSchema.default({}), actions: z.array(actionSchema).min(1).max(MAX_ACTIONS) });
 
-const SIGNAL_ONLY = ["signalTypes", "minSignalConfidence"] as const;
-const INTENT_ONLY = ["intentTopicIds", "minIntentScore", "trends"] as const;
+/** Conditions that only make sense for one trigger. Shared conditions (fit score, country, industry) apply to all. */
+const SPECIFIC: Record<WorkflowTrigger, readonly (keyof WorkflowDefinition["conditions"])[]> = {
+  signal_accepted: ["signalTypes", "minSignalConfidence"],
+  intent_trend: ["intentTopicIds", "minIntentScore", "trends"],
+  account_status_changed: ["toStatuses"],
+  contact_coverage_gap: [],
+};
 
-/** Pure: rejects conditions that cannot apply to the chosen trigger. */
+/** Pure: rejects conditions that cannot apply to the chosen trigger, and actions that could re-trigger it. */
 export function validateForTrigger(trigger: WorkflowTrigger, def: WorkflowDefinition): void {
-  const wrong = (trigger === "signal_accepted" ? INTENT_ONLY : SIGNAL_ONLY).filter((k) => def.conditions[k] !== undefined);
+  const allowed = new Set<string>(SPECIFIC[trigger]);
+  const wrong = Object.values(SPECIFIC).flat().filter((k) => !allowed.has(k) && def.conditions[k] !== undefined);
   if (wrong.length) throw invalid(`Condition ${wrong.join(", ")} does not apply to the ${trigger} trigger.`);
+  // A coverage gap is raised by an enrichment run, so enriching in response could loop.
+  if (trigger === "contact_coverage_gap" && def.actions.some((a) => a.type === "enrich_contacts")) throw invalid("A coverage-gap workflow cannot start contact enrichment, because enrichment is what raises the gap.");
 }
 
 export type Facts = { status: string; country: string | null; industry: string | null; fitScore: number | null; ownerUserId: string | null };
@@ -67,6 +76,7 @@ export function evaluate(def: WorkflowDefinition, event: WorkflowEvent, facts: F
   if (c.minSignalConfidence !== undefined) add("minSignalConfidence", (event.confidence ?? 0) >= c.minSignalConfidence, `Confidence ${event.confidence ?? "n/a"}, need ${c.minSignalConfidence}`);
   if (c.intentTopicIds?.length) add("intentTopicIds", !!event.topicId && c.intentTopicIds.includes(event.topicId), "Topic is in the allowed list");
   if (c.minIntentScore !== undefined) add("minIntentScore", (event.score ?? 0) >= c.minIntentScore, `Intent score ${event.score ?? "n/a"}, need ${c.minIntentScore}`);
+  if (c.toStatuses?.length) add("toStatuses", !!event.toStatus && c.toStatuses.includes(event.toStatus), `Moved to ${event.toStatus ?? "n/a"}`);
   if (c.trends?.length) add("trends", !!event.trend && (c.trends as string[]).includes(event.trend), `Trend ${event.trend ?? "n/a"}`);
   return { matched: checks.every((x) => x.ok), checks };
 }
@@ -310,6 +320,7 @@ export async function getWorkflow(ctx: Ctx, id: string) {
 export const dryRunInput = z.object({
   accountId: z.uuid(), version: z.number().int().min(1).optional(), signalType: z.string().trim().max(60).optional(), confidence: z.number().min(0).max(1).optional(),
   topicId: z.uuid().optional(), score: z.number().int().min(0).max(100).optional(), trend: z.enum(["new", "rising", "stable", "declining"]).optional(),
+  fromStatus: z.enum(accountStatusEnum.enumValues).optional(), toStatus: z.enum(accountStatusEnum.enumValues).optional(),
 });
 
 /** Evaluates a version against a hypothetical event for a real account. Writes nothing and runs no action. */
@@ -324,7 +335,7 @@ export async function dryRun(ctx: Ctx, id: string, input: z.infer<typeof dryRunI
     if (!v) throw notFound("Workflow version");
     const facts = await loadFacts(tx, org, input.accountId);
     if (!facts) throw notFound("Account");
-    const event: WorkflowEvent = { trigger: rule.trigger, accountId: input.accountId, refId: "dry-run", summary: "Dry run", signalType: input.signalType, confidence: input.confidence, topicId: input.topicId, score: input.score, trend: input.trend };
+    const event: WorkflowEvent = { trigger: rule.trigger, accountId: input.accountId, refId: "dry-run", summary: "Dry run", signalType: input.signalType, confidence: input.confidence, topicId: input.topicId, score: input.score, trend: input.trend, fromStatus: input.fromStatus, toStatus: input.toStatus };
     const result = evaluate(v.definition, event, facts);
     return { version, ...result, wouldRun: result.matched ? v.definition.actions.map(describeAction) : [], note: "Dry run only. Nothing was changed." };
   });

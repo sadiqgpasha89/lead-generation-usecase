@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ActionButton, ApiForm } from "@/components/client";
 import { Badge, Card, dateTime, Empty, Filters, human, PageHeader, Select, Table, TextFilter } from "@/components/ui";
 import { flatParams, load, pageSession, type SearchParams } from "@/lib/page";
+import { accountStatusEnum } from "@/db/schema";
 import { accountQuery, listAccounts } from "@/modules/accounts/service";
 import { listAudiences } from "@/modules/audiences/service";
 import { can } from "@/modules/governance/permissions";
@@ -23,7 +24,7 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
   const accountList = await load(listAccounts(ctx, accountQuery.parse({})));
   const preview = p.accountId ? await load(dryRun(ctx, id, dryRunInput.parse({
     accountId: p.accountId, version: p.version ? Number(p.version) : undefined, signalType: p.signalType || undefined, confidence: p.confidence ? Number(p.confidence) : undefined,
-    score: p.score ? Number(p.score) : undefined, trend: p.trend || undefined, topicId: p.topicId || undefined,
+    score: p.score ? Number(p.score) : undefined, trend: p.trend || undefined, topicId: p.topicId || undefined, toStatus: p.toStatus || undefined,
   }))) : null;
   const opts = manage ? {
     audiences: (await load(listAudiences(ctx))).filter((a) => a.kind === "static" && !a.archivedAt).map((a): [string, string] => [a.id, a.name]),
@@ -53,7 +54,9 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
             {w.trigger === "signal_accepted" ? (<>
               <Select name="signalType" label="Signal type" value={p.signalType} options={SIGNAL_TYPES.map((s): [string, string] => [s, human(s)])} />
               <TextFilter name="confidence" label="Confidence (0–1)" type="number" value={p.confidence} />
-            </>) : (<>
+            </>) : w.trigger === "account_status_changed" ? (
+              <Select name="toStatus" label="Moved to" value={p.toStatus} options={accountStatusEnum.enumValues.map((v): [string, string] => [v, human(v)])} />
+            ) : w.trigger === "contact_coverage_gap" ? null : (<>
               <TextFilter name="score" label="Intent score" type="number" value={p.score} />
               <Select name="trend" label="Trend" value={p.trend} options={[["new", "New"], ["rising", "Rising"], ["stable", "Stable"], ["declining", "Declining"]]} />
             </>)}
