@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { systemDb } from "@/db/client";
-import { alertDeliveries, alertEmailDeliveries, alertWebhooks, organizations, auditLogs, authEvents, memberships, users } from "@/db/schema";
+import { alertDeliveries, alertEmailDeliveries, alertEmailPreferences, alertWebhooks, organizations, auditLogs, authEvents, memberships, users } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { decryptSecret, encryptSecret, hmac, randomToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
@@ -154,15 +154,43 @@ export async function queueAlerts(org: string): Promise<number> {
       const r = await tx.insert(alertDeliveries).values({ organizationId: org, webhookId: h.id, eventKey: c.eventKey, rule: c.rule, payload: full(c) }).onConflictDoNothing().returning({ id: alertDeliveries.id });
       if (r.length) queued++;
     }
+    const muted = email ? await mutedByUser(tx, org) : new Map<string, string[]>();
     if (email) for (const c of candidates) {
       if (!email.rules.includes(c.rule) || c.at <= email.cursor) continue;
       for (const userId of recipients) {
+        if (muted.get(userId)?.includes(c.rule)) continue;
         const r = await tx.insert(alertEmailDeliveries).values({ organizationId: org, userId, eventKey: c.eventKey, rule: c.rule, payload: full(c) }).onConflictDoNothing().returning({ id: alertEmailDeliveries.id });
         if (r.length) queued++;
       }
     }
   });
   return queued;
+}
+
+type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
+async function mutedByUser(tx: Tx, org: string): Promise<Map<string, string[]>> {
+  const rows = await tx.select({ userId: alertEmailPreferences.userId, muted: alertEmailPreferences.mutedRules }).from(alertEmailPreferences).where(eq(alertEmailPreferences.organizationId, org));
+  return new Map(rows.map((r) => [r.userId, r.muted]));
+}
+
+export const preferenceInput = z.object({ mutedRules: z.array(z.enum(ruleIds)) });
+
+/** A member's own mute list. It only narrows what the organization already sends to them; it never adds mail. */
+export async function setMyEmailPreferences(ctx: Ctx, input: z.infer<typeof preferenceInput>): Promise<void> {
+  const mutedRules = [...new Set(input.mutedRules)];
+  await withTenant(ctx.organizationId, async (tx) => {
+    await tx.insert(alertEmailPreferences).values({ organizationId: ctx.organizationId, userId: ctx.userId, mutedRules })
+      .onConflictDoUpdate({ target: [alertEmailPreferences.organizationId, alertEmailPreferences.userId], set: { mutedRules, updatedAt: new Date() } });
+    await audit(tx, ctx, { action: "alerts.email_preference_updated", objectType: "user", objectId: ctx.userId, details: { mutedRules } });
+  });
+}
+
+export async function getMyEmailPreferences(ctx: Ctx): Promise<{ mutedRules: string[]; receives: boolean }> {
+  return withTenant(ctx.organizationId, async (tx) => {
+    const muted = (await mutedByUser(tx, ctx.organizationId)).get(ctx.userId) ?? [];
+    const configured = (await readSettings(tx, ctx.organizationId)).settings.alertEmail;
+    return { mutedRules: muted, receives: !!configured?.rules.length && ["owner", "admin"].includes(ctx.role) };
+  });
 }
 
 /** Active owners and administrators: the people security notices go to. */
@@ -251,6 +279,7 @@ export function renderEmail(rule: RuleId, payload: Record<string, unknown>, orgN
 async function sendDueEmails(org: string, limit = 20): Promise<{ sent: number; failed: number }> {
   const due = await withTenant(org, async (tx) => ({
     rows: await tx.select({ d: alertEmailDeliveries }).from(alertEmailDeliveries).where(and(eq(alertEmailDeliveries.organizationId, org), or(eq(alertEmailDeliveries.status, "pending"), eq(alertEmailDeliveries.status, "failed")), lte(alertEmailDeliveries.nextAttemptAt, new Date()))).orderBy(asc(alertEmailDeliveries.createdAt)).limit(limit),
+    muted: await mutedByUser(tx, org),
     name: (await tx.select({ n: organizations.name }).from(organizations).where(eq(organizations.id, org)))[0]?.n ?? "your organization",
   }));
   if (!due.rows.length) return { sent: 0, failed: 0 };
@@ -262,6 +291,7 @@ async function sendDueEmails(org: string, limit = 20): Promise<{ sent: number; f
     const to = recipients.find((r) => r.id === d.userId);
     try {
       if (!active.has(d.userId) || !to) { await withTenant(org, (tx) => tx.update(alertEmailDeliveries).set({ status: "dead", lastError: "Recipient is no longer an active owner or administrator." }).where(eq(alertEmailDeliveries.id, d.id))); continue; }
+      if (due.muted.get(d.userId)?.includes(d.rule)) { await withTenant(org, (tx) => tx.update(alertEmailDeliveries).set({ status: "dead", lastError: "Muted by the recipient." }).where(eq(alertEmailDeliveries.id, d.id))); continue; }
       if (!providerAllowed(provider)) throw new AppError("FORBIDDEN", "Real email is not enabled in this environment.");
       const from = env().SYSTEM_EMAIL_FROM ?? (provider.simulated ? EMAIL_FROM_FALLBACK : null);
       if (!from) throw new AppError("PROVIDER_UNAVAILABLE", "SYSTEM_EMAIL_FROM is not set.");

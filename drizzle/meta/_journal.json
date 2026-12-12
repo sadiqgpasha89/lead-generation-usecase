@@ -141,6 +141,13 @@
       "when": 1797097447700,
       "tag": "0019_alert_email",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797100916529,
+      "tag": "0020_alert_email_prefs",
+      "breakpoints": true
     }
   ]
 }

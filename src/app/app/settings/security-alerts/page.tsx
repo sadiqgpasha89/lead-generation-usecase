@@ -2,7 +2,7 @@ import { ActionButton, ApiForm } from "@/components/client";
 import { SettingsNav } from "@/components/settings-nav";
 import { Badge, Card, dateTime, Empty, PageHeader, Table } from "@/components/ui";
 import { load, pageSession } from "@/lib/page";
-import { FAILED_THRESHOLD, getEmailAlerts, listWebhooks, RULES, type RuleId } from "@/modules/security/alerts";
+import { FAILED_THRESHOLD, getEmailAlerts, getMyEmailPreferences, listWebhooks, RULES, type RuleId } from "@/modules/security/alerts";
 
 export const metadata = { title: "Security alerts" };
 const TONE = { sent: "good", pending: "info", failed: "warn", dead: "bad" } as const;
@@ -11,6 +11,7 @@ export default async function SecurityAlerts() {
   const { ctx } = await pageSession();
   const { webhooks, deliveries } = await load(listWebhooks(ctx));
   const mail = await load(getEmailAlerts(ctx));
+  const mine = await load(getMyEmailPreferences(ctx));
   const ruleOptions = (Object.keys(RULES) as RuleId[]).map((k): [string, string] => [k, RULES[k].label]);
   return (
     <>
@@ -45,6 +46,12 @@ export default async function SecurityAlerts() {
           <ApiForm primary trigger="Choose email rules" endpoint="security/alerts/email" success="Email alert rules saved." fields={[
             { name: "rules", label: "Email me about", type: "multi", options: ruleOptions, help: "Leave empty to turn email alerts off. Only events after you save are emailed." },
             { name: "reason", label: "Reason", required: true },
+          ]} />
+          <p className="mt-3 text-sm text-slate-600">
+            Your own setting: {mine.receives ? (mine.mutedRules.length ? `you have muted ${mine.mutedRules.map((r) => RULES[r as RuleId]?.label ?? r).join(", ")}.` : "you receive every selected rule.") : "you are not an email recipient (only active owners and administrators are, once rules are selected)."}
+          </p>
+          <ApiForm trigger="My email preferences" endpoint="security/alerts/email/mine" success="Preferences saved." fields={[
+            { name: "mutedRules", label: "Do not email me about", type: "multi", options: ruleOptions, help: "This only reduces the mail you get. Leave empty to receive everything your organization selected." },
           ]} />
           <div className="mt-3">
             <Table caption="Alert emails" empty="No alert emails yet." head={["When", "Rule", "Status", "Attempts", "Last error"]} rows={mail.recent.map((d) => [
