@@ -56,3 +56,5 @@ the app. Alerting and tracing export are **not** configured.
 ## Vercel preview deployment
 
 `vercel.json` runs `scripts/vercel-build.sh`. For **preview** builds it applies migrations and, when `DEMO_MODE=true`, seeds the labelled fictional demo workspace (idempotent) before `next build`. Production builds never migrate or seed: run `npm run db:migrate` deliberately. Preview needs `DATABASE_URL`, `AUTH_SECRET`, `SIGNING_SECRET`, `WEBHOOK_SECRET`, `CRON_SECRET`, `DEMO_PASSWORD` (12+ characters) and the mock-mode variables. Preview deployments sit behind Vercel Deployment Protection, so testers must be signed in to Vercel with access to the team.
+
+**Setting the demo password on a preview:** set `DEMO_PASSWORD` (12+ characters) as a sensitive Preview variable, add `DEMO_RESET_PASSWORDS=true`, redeploy, then delete `DEMO_RESET_PASSWORDS`. The build re-applies the password to the fictional demo logins and ends their sessions. It refuses to run in production or without `DEMO_MODE=true`.

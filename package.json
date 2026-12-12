@@ -50,6 +50,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:verify-rls": "tsx --env-file-if-exists=.env.local scripts/verify-rls.ts",
+    "db:reset-demo-passwords": "tsx --env-file-if-exists=.env.local scripts/reset-demo-passwords.ts",
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
     "db:reset": "tsx --env-file-if-exists=.env.local scripts/reset.ts",
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.ts",

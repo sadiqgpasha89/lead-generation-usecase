@@ -4,6 +4,10 @@
 set -euo pipefail
 if [ "${VERCEL_ENV:-}" = "preview" ]; then
   npm run db:migrate
-  if [ "${DEMO_MODE:-false}" = "true" ]; then npm run db:seed; fi
+  if [ "${DEMO_MODE:-false}" = "true" ]; then
+    npm run db:seed
+    # Opt in with DEMO_RESET_PASSWORDS=true, then remove the variable: it re-applies DEMO_PASSWORD to the demo logins.
+    if [ "${DEMO_RESET_PASSWORDS:-false}" = "true" ]; then npm run db:reset-demo-passwords; fi
+  fi
 fi
 exec npm run build
