@@ -34,6 +34,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M7a HubSpot company connector (preview-then-apply sync, owned-property policy, lifecycle protection, signed webhook, MCP `get_crm_context`; see `docs/hubspot.md`). Not yet run against a live portal.
 - [x] M7b Context assistant: grounded, cited Q&A per account with deterministic evidence retrieval and code-enforced grounding (see `docs/assistant.md`); cross-account questions and committee/contact data deferred
 - [x] M8 OIDC single sign-on with DNS-verified domains and enforcement, SCIM 2.0 user provisioning, retention policies with preview, legal hold and audited runs (see `docs/identity.md`, `docs/retention.md`). Not verified against a live identity provider; SAML, groups, MFA and data residency deferred
+- [x] M9 Per-organization enrichment spend limits (per run and per day) and opt-in scheduled re-verification of stale contacts (see `docs/enrichment.md`); firmographic waterfall deferred
 
 ## Production data policy
 

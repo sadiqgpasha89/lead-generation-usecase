@@ -27,6 +27,8 @@ import { fieldCatalogue } from "@/modules/search/filter";
 import * as mcpKeys from "@/modules/mcp/keys";
 import * as crm from "@/modules/crm/service";
 import * as enrichment from "@/modules/enrichment/service";
+import * as enrichBudget from "@/modules/enrichment/budget";
+import * as reverify from "@/modules/enrichment/reverify";
 import * as intent from "@/modules/intent/service";
 import * as quality from "@/modules/quality/service";
 import * as assistant from "@/modules/assistant/service";
@@ -285,6 +287,11 @@ body("identity/sso/domains/:id/remove", empty, async (ctx, _d, [id]) => (await s
 get("identity/scim/tokens", (ctx) => scim.listScimTokens(ctx));
 body("identity/scim/tokens", scim.scimTokenInput, (ctx, d) => scim.createScimToken(ctx, d), 201);
 body("identity/scim/tokens/:id/revoke", empty, async (ctx, _d, [id]) => (await scim.revokeScimToken(ctx, id!), done));
+
+/* enrichment budget and re-verification */
+get("enrichment/budget", (ctx) => enrichBudget.getBudget(ctx));
+body("enrichment/budget", enrichBudget.budgetInput, async (ctx, d) => (await enrichBudget.setBudget(ctx, d), done));
+body("enrichment/reverify", empty, (ctx) => reverify.reverifyStale(ctx.organizationId, ctx));
 
 /* context assistant */
 body("assistant/ask", assistant.askInput, (ctx, d) => assistant.ask(ctx, d));

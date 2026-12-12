@@ -64,6 +64,8 @@ export type OrgSettings = {
   senderVerified: boolean;
   postalFooter: string;
   replyRetentionDays: number;
+  /** Spend limits for contact enrichment and verification. Absent means the defaults in enrichment/budget.ts. */
+  enrichment?: { perRunUsd: number; dailyUsd: number; autoReverify: boolean };
   /** While set, scheduled and manual retention purges are blocked. */
   legalHold?: { reason: string; since: string };
   /** Demo only: how many real seconds one sequence "day" lasts. Ignored outside demo workspaces. */

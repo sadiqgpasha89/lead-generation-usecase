@@ -10,6 +10,7 @@ import { isPersonalEmail } from "@/modules/governance/eligibility";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { normalizeEmail } from "@/modules/governance/suppression";
 import { getContactProviders, getVerificationProvider, type ContactEnrichmentProvider } from "@/modules/integrations/providers";
+import { allowance } from "./budget";
 import { scoreAccount } from "@/modules/scoring/service";
 
 /**
@@ -146,7 +147,6 @@ export type EnrichOptions = { runKey: string; maxCostUsd?: number; requestedBy?:
 export async function enrichAccountContacts(organizationId: string, accountId: string, options: EnrichOptions): Promise<EnrichmentSummary> {
   const { runKey, requestedBy } = options;
   const target = options.targetContacts ?? TARGET_USABLE_CONTACTS;
-  const maxMicro = Math.round((options.maxCostUsd ?? DEFAULT_MAX_COST_USD) * MICRO);
   const { account, plan } = await withTenant(organizationId, async (tx) => {
     const [a] = await tx.select().from(accounts).where(and(eq(accounts.organizationId, organizationId), eq(accounts.id, accountId), isNull(accounts.deletedAt)));
     if (!a) throw notFound("Account");
@@ -158,6 +158,8 @@ export async function enrichAccountContacts(organizationId: string, accountId: s
     verification: { providerId: null, checked: 0, verified: 0, invalid: 0 }, spentUsd: 0,
   };
   if (!account.primaryDomain) return { ...summary, status: "no_domain" };
+  // The organization's per-run and daily limits always apply; a caller can only ask for less.
+  const maxMicro = Math.round((await allowance(organizationId, options.maxCostUsd)) * MICRO);
   if (!plan.length) throw new AppError("PROVIDER_UNAVAILABLE", "No contact enrichment provider is enabled. Configure one under Settings → Enrichment.");
 
   let spent = 0;
