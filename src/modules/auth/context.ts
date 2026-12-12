@@ -5,6 +5,7 @@ import { isUuid } from "@/db/tenant";
 import { AppError } from "@/lib/errors";
 import type { Ctx, Role } from "@/modules/governance/permissions";
 import { auth } from "./auth";
+import { isEnrolled } from "./mfa";
 
 export const ORG_COOKIE = "kan_org";
 
@@ -13,6 +14,8 @@ export type Session = {
   user: { id: string; email: string; name: string };
   organization: { id: string; name: string; settings: OrgSettings; timezone: string };
   organizations: { id: string; name: string; role: Role }[];
+  /** Two-factor state. When required and not enrolled, the app only allows enrolment. */
+  mfa: { required: boolean; enrolled: boolean; blocked: boolean };
 };
 
 /** Resolves identity from the session cookie, and organization from active membership only. */
@@ -31,10 +34,13 @@ export async function resolveSession(headers: Headers, requestId: string): Promi
   const wanted = /(?:^|;\s*)kan_org=([^;]+)/.exec(headers.get("cookie") ?? "")?.[1];
   const active = (wanted && isUuid(wanted) ? rows.find((r) => r.id === wanted) : undefined) ?? rows[0];
   if (!active) throw new AppError("FORBIDDEN", "You are not an active member of any organization.");
+  const enrolled = await isEnrolled(session.user.id);
+  const required = Boolean(active.settings.requireMfa);
   return {
     ctx: { organizationId: active.id, userId: user.id, role: active.role, requestId },
     user: { id: user.id, email: user.email, name: user.displayName ?? user.email },
     organization: { id: active.id, name: active.name, settings: active.settings, timezone: active.timezone },
     organizations: rows.map((r) => ({ id: r.id, name: r.name, role: r.role })),
+    mfa: { required, enrolled, blocked: required && !enrolled },
   };
 }

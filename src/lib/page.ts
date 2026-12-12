@@ -9,7 +9,10 @@ import { newRequestId } from "./http";
 /** Session for a Server Component render. Authorization still happens inside each service call. */
 export const pageSession = cache(async () => {
   try {
-    return await resolveSession(new Headers(await headers()), newRequestId());
+    const h = new Headers(await headers());
+    const session = await resolveSession(h, newRequestId());
+    if (session.mfa.blocked && !(h.get("x-pathname") ?? "").startsWith("/app/settings/security")) redirect("/app/settings/security");
+    return session;
   } catch (error) {
     if (error instanceof AppError && (error.code === "UNAUTHENTICATED" || error.code === "FORBIDDEN")) redirect("/login");
     throw error;
