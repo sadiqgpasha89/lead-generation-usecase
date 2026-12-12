@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, lt, notInArray, or, sql, type SQL } from "drizz
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { systemDb } from "@/db/client";
-import { agentRuns, authVerification, chatSessions, enrichmentAttempts, intentObservations, organizations, passwordResetTokens, rateLimitBuckets, retentionPolicies, retentionRuns, webhookEvents, workflowRuns } from "@/db/schema";
+import { agentRuns, authEvents, authVerification, chatSessions, enrichmentAttempts, intentObservations, organizations, passwordResetTokens, rateLimitBuckets, retentionPolicies, retentionRuns, webhookEvents, workflowRuns } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
 import { AppError, conflict, invalid } from "@/lib/errors";
 import { log } from "@/lib/logger";
@@ -164,6 +164,7 @@ export async function cleanTechnicalData(now = new Date()): Promise<{ authVerifi
   const r = await db.delete(passwordResetTokens).where(lt(passwordResetTokens.expiresAt, ago(30))).returning({ id: passwordResetTokens.id });
   const b = await db.delete(rateLimitBuckets).where(lt(rateLimitBuckets.windowStart, ago(2))).returning({ key: rateLimitBuckets.key });
   const w = await db.delete(webhookEvents).where(lt(webhookEvents.createdAt, ago(90))).returning({ id: webhookEvents.id });
+  await db.delete(authEvents).where(lt(authEvents.at, ago(180))); // sign-in events are kept for 180 days
   log.info("technical cleanup", { authVerifications: a.length, resetTokens: r.length, rateLimitBuckets: b.length, webhookEvents: w.length });
   return { authVerifications: a.length, resetTokens: r.length, rateLimitBuckets: b.length, webhookEvents: w.length };
 }

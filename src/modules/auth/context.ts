@@ -36,7 +36,7 @@ export async function resolveSession(headers: Headers, requestId: string): Promi
   const active = (wanted && isUuid(wanted) ? rows.find((r) => r.id === wanted) : undefined) ?? rows[0];
   if (!active) throw new AppError("FORBIDDEN", "You are not an active member of any organization.");
   // Per-organization session limits. The session cookie itself is valid for the longest policy allows.
-  const ended = await touchSession({ createdAt: new Date(session.session.createdAt), lastActivityAt: new Date(session.session.updatedAt), token: session.session.token }, policyOf(active.settings));
+  const ended = await touchSession({ createdAt: new Date(session.session.createdAt), lastActivityAt: new Date(session.session.updatedAt), token: session.session.token, authSubject: session.user.id }, policyOf(active.settings));
   if (ended) throw new AppError("UNAUTHENTICATED", ended === "idle" ? "You were signed out after a period of inactivity. Sign in again." : "Your session reached its time limit. Sign in again.");
   const enrolled = await isEnrolled(session.user.id);
   const required = Boolean(active.settings.requireMfa);

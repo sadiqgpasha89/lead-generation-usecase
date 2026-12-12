@@ -4,6 +4,7 @@ import { systemDb } from "@/db/client";
 import { authSession, memberships, organizations, users, type OrgSettings } from "@/db/schema";
 import { withTenant } from "@/db/tenant";
 import { invalid } from "@/lib/errors";
+import { recordAuthEvent } from "./events";
 import { audit } from "@/modules/audit/service";
 import { readSettings } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
@@ -50,7 +51,7 @@ export async function setPolicy(ctx: Ctx, input: z.infer<typeof policyInput>): P
 
 /* ───── sessions ───── */
 
-export type SessionState = { createdAt: Date; lastActivityAt: Date; token: string };
+export type SessionState = { createdAt: Date; lastActivityAt: Date; token: string; authSubject?: string };
 
 /** Pure. Returns why a session is no longer allowed under a policy, or null. */
 export function sessionExpiry(s: SessionState, p: SecurityPolicy, now = new Date()): "max_age" | "idle" | null {
@@ -62,7 +63,11 @@ export function sessionExpiry(s: SessionState, p: SecurityPolicy, now = new Date
 /** Records activity (at most once per ACTIVITY_GRANULARITY_MS) or ends the session. Returns the reason if it ended. */
 export async function touchSession(s: SessionState, p: SecurityPolicy, now = new Date()): Promise<"max_age" | "idle" | null> {
   const expired = sessionExpiry(s, p, now);
-  if (expired) { await systemDb().delete(authSession).where(eq(authSession.token, s.token)); return expired; }
+  if (expired) {
+    await systemDb().delete(authSession).where(eq(authSession.token, s.token));
+    await recordAuthEvent({ kind: expired === "idle" ? "session_ended_idle" : "session_ended_max_age", authSubject: s.authSubject });
+    return expired;
+  }
   if (now.getTime() - s.lastActivityAt.getTime() >= ACTIVITY_GRANULARITY_MS) await systemDb().update(authSession).set({ updatedAt: now }).where(eq(authSession.token, s.token));
   return null;
 }

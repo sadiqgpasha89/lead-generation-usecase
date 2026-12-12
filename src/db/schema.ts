@@ -823,3 +823,11 @@ export const privacyRequests = pgTable("privacy_requests", {
   status: text("status").notNull().default("open"), receivedAt: ts("received_at").notNull().defaultNow(), dueAt: ts("due_at").notNull(), note: text("note"),
   outcome: jsonb("outcome").$type<Record<string, number | string | boolean>>(), handledBy: userRef("handled_by"), completedAt: ts("completed_at"), createdBy: userRef("created_by"), createdAt: createdAt(),
 }, (t) => [index("idx_privacy_requests_org").on(t.organizationId, t.status, t.dueAt), uniqueIndex("uq_privacy_open").on(t.organizationId, t.kind, t.subjectHash).where(sql`status = 'open'`)]);
+
+/* ───── sign-in events (M20) ───── */
+/** Global like the other auth tables (a sign-in happens before an organization is chosen). Holds a hash of the address and a coarse network prefix, never the address, password or code.
+ *  Organizations only ever see events of their own members; see modules/security/events. */
+export const authEvents = pgTable("auth_events", {
+  id: id(), at: ts("at").notNull().defaultNow(), kind: text("kind").notNull(), authSubject: text("auth_subject"), emailHash: text("email_hash"),
+  networkPrefix: text("network_prefix"), detail: text("detail"),
+}, (t) => [index("idx_auth_events_subject").on(t.authSubject, t.at), index("idx_auth_events_at").on(t.at)]);

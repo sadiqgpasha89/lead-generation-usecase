@@ -120,6 +120,13 @@
       "when": 1797095884756,
       "tag": "0016_data_subject_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797096431189,
+      "tag": "0017_auth_events",
+      "breakpoints": true
     }
   ]
 }
