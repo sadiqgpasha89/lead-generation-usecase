@@ -71,6 +71,8 @@ export type OrgSettings = {
   senderVerified: boolean;
   postalFooter: string;
   replyRetentionDays: number;
+  /** Security alert emails to owners and administrators. `since` marks when it was turned on; earlier events are never sent. */
+  alertEmail?: { rules: string[]; since: string };
   /** Sign-in policy: absolute session length, idle timeout (0 = off) and minimum password length. */
   security?: { sessionHours: number; idleMinutes: number; minPasswordLength: number };
   /** When true, members must have two-factor authentication enrolled before they can use the app. */
@@ -845,3 +847,9 @@ export const alertDeliveries = pgTable("alert_deliveries", {
   status: text("status").notNull().default("pending"), attempts: integer("attempts").notNull().default(0), nextAttemptAt: ts("next_attempt_at").notNull().defaultNow(),
   lastError: text("last_error"), createdAt: createdAt(), sentAt: ts("sent_at"),
 }, (t) => [uniqueIndex("uq_alert_delivery").on(t.webhookId, t.eventKey), index("idx_alert_deliveries_due").on(t.organizationId, t.status, t.nextAttemptAt)]);
+export const alertEmailDeliveries = pgTable("alert_email_deliveries", {
+  id: id(), organizationId: orgId(), userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  eventKey: text("event_key").notNull(), rule: text("rule").notNull(), payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  status: text("status").notNull().default("pending"), attempts: integer("attempts").notNull().default(0), nextAttemptAt: ts("next_attempt_at").notNull().defaultNow(),
+  lastError: text("last_error"), createdAt: createdAt(), sentAt: ts("sent_at"),
+}, (t) => [uniqueIndex("uq_alert_email_delivery").on(t.userId, t.eventKey), index("idx_alert_email_due").on(t.organizationId, t.status, t.nextAttemptAt)]);

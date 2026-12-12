@@ -15,3 +15,14 @@ Settings → Security alerts (needs `integration:manage`). API under `/api/v1/se
 **When checks run.** After any change made through the API (waits at most 3 seconds, never fails the request), from the daily maintenance run, and from "Check and send now". Events written by paths that do not go through the API, such as a sign-in, are picked up at the next of those, so failed sign-in alerts can be delayed by up to a day if nobody makes a change; use the button or a more frequent scheduler if you need faster.
 
 **Not built:** email or chat delivery (this needs a verified sender or an app integration decision), a per-event "acknowledge" workflow, payload customisation, and secret rotation (delete and re-add the webhook). Tested against an in-process receiver, not a real alerting service.
+
+## Email alerts (M22)
+
+Owners and administrators can also be emailed when a selected rule fires (Settings → Security alerts → Email alerts, `integration:manage`, audited as `alerts.email_updated`).
+
+- Recipients are the **active owners and administrators** of the organization, resolved when the event is queued and re-checked immediately before sending; someone who lost the role or was suspended in between is skipped (delivery marked `dead`).
+- Same rules, de-duplication (unique per recipient and event), retry schedule (1/5/30/120/720 minutes with jitter) and five-attempt limit as webhooks.
+- Turning rules on or widening them never replays earlier events (`since` timestamp).
+- Messages hold the rule name, event name, UTC time and a link to the security events page. No reasons, member names or other free text.
+- Sending uses the existing email adapter: **mock by default**; a real provider only sends in production with `OUTBOUND_ENABLED`. The sender is `SYSTEM_EMAIL_FROM`; real providers refuse to send without it (mock falls back to a placeholder address).
+- Not verified against a real email provider; tests use in-memory providers only.

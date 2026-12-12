@@ -17,6 +17,8 @@ const schema = z.object({
   LLM_MODEL: z.string().default("claude-opus-5-5"),
   LLM_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(5),
   EMAIL_PROVIDER: z.enum(["mock", "resend", "http_smtp"]).default("mock"),
+  /** Sender for system notices such as security alerts. Required to send them with a real provider. */
+  SYSTEM_EMAIL_FROM: z.string().email().optional().or(z.literal("").transform(() => undefined)),
   EMAIL_API_KEY: optional,
   EMAIL_API_URL: optional,
   OUTBOUND_ENABLED: bool.default(false),
