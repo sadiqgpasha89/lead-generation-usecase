@@ -46,6 +46,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M18 Per-organization session lifetime, idle timeout and password rules (see `docs/auth-policy.md`)
 - [x] M19 Data-subject request workflow: access and erasure with deadlines, legal-hold aware (see `docs/privacy-requests.md`)
 - [x] M20 Security events timeline: sign-in events plus security audit actions, filters, CSV export (see `docs/security-events.md`)
+- [x] M21 Security alert webhooks: signed, minimal, retried, rule-based (see `docs/security-alerts.md`)
 
 ## Production data policy
 

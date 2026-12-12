@@ -9,6 +9,7 @@ import { allOrganizationIds, runMaintenance } from "@/modules/admin/service";
 import { reverifyStale } from "@/modules/enrichment/reverify";
 import { cleanTechnicalData, runRetention } from "@/modules/retention/service";
 import { processCampaign } from "@/modules/outreach/service";
+import { dispatchAlerts } from "@/modules/security/alerts";
 import { drainRuns, expireWorkflowApprovals } from "@/modules/workflows/service";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export async function GET(request: Request) {
       let sent = 0;
       for (const c of active) sent += (await processCampaign(org, c.id)).sent;
       await expireWorkflowApprovals(org);
+      await dispatchAlerts(org);
       const workflows = await drainRuns(org);
       const retention = await runRetention(org, null, { dryRun: false });
       const reverified = await reverifyStale(org, null);

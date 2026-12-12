@@ -36,6 +36,7 @@ import * as assistant from "@/modules/assistant/service";
 import * as sso from "@/modules/identity/sso";
 import * as scim from "@/modules/identity/scim";
 import * as mfa from "@/modules/auth/mfa";
+import * as alerts from "@/modules/security/alerts";
 import * as securityEvents from "@/modules/security/events";
 import * as signInPolicy from "@/modules/auth/policy";
 import * as privacy from "@/modules/privacy/service";
@@ -313,6 +314,12 @@ get("retention", (ctx) => retention.getRetention(ctx));
 body("security/policy", signInPolicy.policyInput, async (ctx, d) => (await signInPolicy.setPolicy(ctx, d), done));
 body("mfa/policy", mfa.policyInput, async (ctx, d) => (await mfa.setMfaPolicy(ctx, d), done));
 body("users/:id/mfa-reset", mfa.resetInput, async (ctx, d, [id]) => (await mfa.resetMfa(ctx, id!, d), done));
+get("security/alerts", (ctx) => alerts.listWebhooks(ctx));
+body("security/alerts", alerts.webhookInput, (ctx, d) => alerts.createWebhook(ctx, d), 201);
+body("security/alerts/:id", alerts.updateInput, async (ctx, d, [id]) => (await alerts.updateWebhook(ctx, id!, d), done));
+body("security/alerts/:id/delete", empty, async (ctx, _d, [id]) => (await alerts.deleteWebhook(ctx, id!), done));
+body("security/alerts/:id/test", empty, (ctx, _d, [id]) => alerts.testWebhook(ctx, id!));
+body("security/alerts-dispatch", empty, (ctx) => alerts.dispatchNow(ctx));
 get("security/events", (ctx, { query }) => securityEvents.listSecurityEvents(ctx, securityEvents.eventsQuery.parse(query)));
 get("security/events/export", async (ctx, { query }) => csv("security-events.csv", await securityEvents.exportSecurityEvents(ctx, securityEvents.eventsQuery.parse(query))));
 get("privacy/requests", (ctx) => privacy.listRequests(ctx));
@@ -370,6 +377,8 @@ export async function handleApi(request: Request, segments: string[]): Promise<R
       await rateLimit(`api:${session.ctx.userId}:${request.method === "GET" ? "read" : "write"}`, request.method === "GET" ? 240 : 90, 60);
       const query = Object.fromEntries([...new URL(request.url).searchParams].filter(([, v]) => v !== ""));
       const result = await found.route.handler(session.ctx, { request, params: found.params, query });
+      // After a change made through the API has committed, let security webhooks hear about it. Never delays or fails the response beyond a bounded wait.
+      if (request.method !== "GET") await Promise.race([alerts.dispatchAlerts(session.ctx.organizationId), new Promise((r) => setTimeout(r, 3_000))]);
       if (result instanceof Response) return result;
       return json({ data: result, meta: { requestId } }, found.route.status, requestId);
     } catch (error) {
