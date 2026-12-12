@@ -45,6 +45,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M17 Multi-account assistant over an audience or 2–8 accounts, same grounding rules (see `docs/assistant.md`)
 - [x] M18 Per-organization session lifetime, idle timeout and password rules (see `docs/auth-policy.md`)
 - [x] M19 Data-subject request workflow: access and erasure with deadlines, legal-hold aware (see `docs/privacy-requests.md`)
+- [x] M20 Security events timeline: sign-in events plus security audit actions, filters, CSV export (see `docs/security-events.md`)
 
 ## Production data policy
 

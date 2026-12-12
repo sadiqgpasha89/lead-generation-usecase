@@ -7,6 +7,7 @@ import { systemDb } from "@/db/client";
 import { authAccount, authSession, authTwoFactor, authUser, authVerification } from "@/db/schema";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { recordAuthEvent } from "./events";
 import { assertPasswordAllowed, MAX_SESSION_HOURS } from "./policy";
 import { assertPasswordSignInAllowed } from "@/modules/identity/enforcement";
 
@@ -27,6 +28,13 @@ function create() {
     telemetry: { enabled: false },
     logger: { disabled: true },
     hooks: {
+      // Failed password attempts for a known address are attributed to that person and recorded for the organization's security timeline.
+      after: createAuthMiddleware(async (c) => {
+        const failed = c.context.returned instanceof APIError || c.context.returned instanceof Error;
+        if (!failed) return;
+        const forwardedFor = c.headers?.get("x-forwarded-for") ?? null;
+        if (c.path === "/sign-in/email") await recordAuthEvent({ kind: "sign_in_failed", email: (c.body as { email?: string } | undefined)?.email, forwardedFor });
+      }),
       // Organisations that enforce SSO cannot be entered with a password (owners keep a break-glass path).
       before: createAuthMiddleware(async (c) => {
         // The password rules also apply when a signed-in person changes their own password through the auth endpoints.
@@ -49,6 +57,7 @@ function create() {
         }
       }),
     },
+    databaseHooks: { session: { create: { after: async (session) => { await recordAuthEvent({ kind: "sign_in_succeeded", authSubject: session.userId, forwardedFor: session.ipAddress }); } } } },
     plugins: [twoFactor({ issuer: "KAN Growth Engine" }), nextCookies()],
   });
 }
