@@ -180,3 +180,76 @@ describe("workflow lifecycle and execution", () => {
     await expectCode(getWorkflow(other, wf.id), "NOT_FOUND");
   });
 });
+
+describe("account status and coverage-gap triggers", () => {
+  const task = { type: "create_task", title: "Win-back review", assignTo: "unassigned" };
+  async function live(trigger: "account_status_changed" | "contact_coverage_gap", definition: unknown) {
+    const owner = await org.as("owner");
+    const w = await createWorkflow(owner, { name: `Rule ${uniq()}`, trigger, maxRunsPerHour: 50, definition: def(definition) });
+    await activateWorkflow(owner, w.id, {});
+    return { owner, id: w.id };
+  }
+  const runsFor = (id: string) => withTenant(org.organizationId, (tx) => tx.select().from(workflowRuns).where(eq(workflowRuns.workflowId, id)));
+
+  it("fires when an account moves to a chosen status and records the change", async () => {
+    const { id } = await live("account_status_changed", { conditions: { toStatuses: ["former_customer"] }, actions: [task] });
+    const a = await account();
+    const marketer = await org.as("marketer");
+    await setAccountStatus(marketer, a.accountId, "former_customer", "Contract ended");
+    const runs = await runsFor(id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ accountId: a.accountId, status: "succeeded" });
+    expect(runs[0]!.event).toMatchObject({ fromStatus: "prospect", toStatus: "former_customer" });
+  });
+
+  it("ignores other statuses and no-op changes", async () => {
+    const { id } = await live("account_status_changed", { conditions: { toStatuses: ["former_customer"] }, actions: [task] });
+    const a = await account();
+    const marketer = await org.as("marketer");
+    await setAccountStatus(marketer, a.accountId, "partner", "Reclassified");
+    await setAccountStatus(marketer, a.accountId, "partner", "Same again");
+    expect(await runsFor(id)).toHaveLength(0);
+  });
+
+  it("never acts on protected statuses, even when the rule asks for them", async () => {
+    const { id } = await live("account_status_changed", { conditions: { toStatuses: ["customer", "excluded"] }, actions: [task] });
+    const a = await account();
+    const marketer = await org.as("marketer");
+    await setAccountStatus(marketer, a.accountId, "customer", "Won");
+    await setAccountStatus(marketer, a.accountId, "excluded", "Do not contact");
+    expect(await runsFor(id)).toHaveLength(0);
+  });
+
+  it("rejects conditions and actions that do not fit the trigger", async () => {
+    const owner = await org.as("owner");
+    const mk = (trigger: "account_status_changed" | "contact_coverage_gap", definition: unknown) => createWorkflow(owner, { name: `Bad ${uniq()}`, trigger, maxRunsPerHour: 5, definition: def(definition) });
+    await expectCode(mk("account_status_changed", { conditions: { signalTypes: ["funding"] }, actions: [task] }), "VALIDATION_ERROR");
+    await expectCode(mk("contact_coverage_gap", { conditions: { toStatuses: ["prospect"] }, actions: [task] }), "VALIDATION_ERROR");
+    await expectCode(mk("contact_coverage_gap", { conditions: {}, actions: [{ type: "enrich_contacts" }] }), "VALIDATION_ERROR"); // would loop
+    await expectCode(createWorkflow(owner, { name: `Bad ${uniq()}`, trigger: "signal_accepted", maxRunsPerHour: 5, definition: def({ conditions: { toStatuses: ["prospect"] }, actions: [task] }) }), "VALIDATION_ERROR");
+  });
+
+  it("raises a coverage gap only when every provider answered and found nobody, once per day", async () => {
+    const { setContactProviders } = await import("@/modules/integrations/providers");
+    const { enrichAccountContacts } = await import("@/modules/enrichment/service");
+    const { setWaterfall } = await import("@/modules/enrichment/service");
+    const { id } = await live("contact_coverage_gap", { conditions: {}, actions: [{ type: "create_task", title: "Find contacts manually", assignTo: "unassigned" }] });
+    const empty = { meta: { id: "empty-p", displayName: "e", simulated: false, capabilities: ["contact_enrichment" as const], costPerRecordUsd: 0, rateLimitPerMin: 60 }, async contacts() { return []; } };
+    const broken = { meta: { ...empty.meta, id: "broken-p" }, async contacts(): Promise<never[]> { throw new Error("down"); } };
+    try {
+      const owner = await org.as("owner");
+      const a = await account();
+      setContactProviders([empty]);
+      await setWaterfall(owner, { steps: [{ providerId: "empty-p", enabled: true }] });
+      await enrichAccountContacts(org.organizationId, a.accountId, { runKey: `k-${uniq()}` });
+      await enrichAccountContacts(org.organizationId, a.accountId, { runKey: `k-${uniq()}` });
+      const runs = await runsFor(id);
+      expect(runs.filter((r) => r.accountId === a.accountId)).toHaveLength(1); // same day, same account
+      const b = await account();
+      setContactProviders([broken]);
+      await setWaterfall(owner, { steps: [{ providerId: "broken-p", enabled: true }] });
+      await enrichAccountContacts(org.organizationId, b.accountId, { runKey: `k-${uniq()}` });
+      expect((await runsFor(id)).filter((r) => r.accountId === b.accountId)).toHaveLength(0); // a provider error is not a finding
+    } finally { setContactProviders(undefined); }
+  });
+});

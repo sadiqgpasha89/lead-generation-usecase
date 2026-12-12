@@ -10,6 +10,7 @@ import { isPersonalEmail } from "@/modules/governance/eligibility";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { normalizeEmail } from "@/modules/governance/suppression";
 import { getContactProviders, getVerificationProvider, type ContactEnrichmentProvider } from "@/modules/integrations/providers";
+import { dispatchEvent, drainRuns } from "@/modules/workflows/service";
 import { allowance } from "./budget";
 import { scoreAccount } from "@/modules/scoring/service";
 
@@ -229,6 +230,12 @@ export async function enrichAccountContacts(organizationId: string, accountId: s
   });
   summary.spentUsd = spent / MICRO;
   summary.status = summary.usableContacts >= target ? "satisfied" : "exhausted";
+  // A coverage gap is only reported when every provider actually answered and there is still no usable contact.
+  // Errors, open breakers and exhausted budgets are not a finding about the account. At most one event per account per day.
+  if (summary.usableContacts === 0 && summary.providers.length > 0 && summary.providers.every((p) => p.status === "empty" || p.status === "success")) {
+    await withTenant(organizationId, (tx) => dispatchEvent(tx, organizationId, { trigger: "contact_coverage_gap", accountId, refId: `${accountId}:${new Date().toISOString().slice(0, 10)}`, summary: "No usable contacts found by any enabled provider" }));
+    await drainRuns(organizationId);
+  }
   return summary;
 }
 

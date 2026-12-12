@@ -22,3 +22,12 @@ Rules that react to events and perform **internal** actions. Page: `/app/workflo
 
 ## Limits
 Two triggers only (no score-threshold, data-quality or CRM triggers yet), no branching, no approvals step inside a workflow, and no edit-in-place visual canvas.
+
+## More triggers (M11)
+
+| Trigger | Fires when | Specific condition |
+|---|---|---|
+| `account_status_changed` | An account's status actually changes (a no-op change does not fire). | `toStatuses`: moved to one of these |
+| `contact_coverage_gap` | An enrichment run finished with **no usable contact**, and every enabled provider answered (a provider error, open breaker or exhausted budget is not a finding). At most one event per account per day. | none |
+
+Shared conditions (fit score, country, industry) apply to every trigger. The fixed safety rule still applies: accounts that are customers, competitors, partners, excluded or archived are never acted on, so a rule watching a move *to* `customer` never runs. A coverage-gap workflow cannot include "enrich contacts", because enrichment is what raises the gap. Dry run supports both triggers.

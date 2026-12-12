@@ -8,6 +8,7 @@ import { withTenant, type Tx } from "@/db/tenant";
 import { parseCsv, toCsv } from "@/lib/csv";
 import { hashObject } from "@/lib/crypto";
 import { conflict, invalid, notFound } from "@/lib/errors";
+import { dispatchEvent, drainRuns } from "@/modules/workflows/service";
 import { audit } from "@/modules/audit/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { scoreAccount } from "@/modules/scoring/service";
@@ -228,11 +229,14 @@ export async function getAccount(ctx: Ctx, id: string) {
 export async function setAccountStatus(ctx: Ctx, id: string, status: (typeof accountStatusEnum.enumValues)[number], reason: string): Promise<void> {
   authorize(ctx, "account:write");
   await withTenant(ctx.organizationId, async (tx) => {
-    const rows = await tx.update(accounts).set({ status }).where(and(eq(accounts.organizationId, ctx.organizationId), eq(accounts.id, id))).returning({ id: accounts.id });
-    if (!rows.length) throw notFound("Account");
+    const [before] = await tx.select({ status: accounts.status }).from(accounts).where(and(eq(accounts.organizationId, ctx.organizationId), eq(accounts.id, id))).for("update");
+    if (!before) throw notFound("Account");
+    await tx.update(accounts).set({ status }).where(and(eq(accounts.organizationId, ctx.organizationId), eq(accounts.id, id)));
     await scoreAccount(tx, ctx.organizationId, id);
     await audit(tx, ctx, { action: "account.status_changed", objectType: "account", objectId: id, reason, details: { status } });
+    if (before.status !== status) await dispatchEvent(tx, ctx.organizationId, { trigger: "account_status_changed", accountId: id, refId: `${id}:${before.status}>${status}:${Date.now()}`, summary: `Status ${before.status} to ${status}`, fromStatus: before.status, toStatus: status });
   });
+  await drainRuns(ctx.organizationId); // after commit; failures are recorded on the run and never undo the change
 }
 
 export async function listDuplicates(ctx: Ctx) {

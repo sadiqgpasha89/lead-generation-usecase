@@ -36,6 +36,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M8 OIDC single sign-on with DNS-verified domains and enforcement, SCIM 2.0 user provisioning, retention policies with preview, legal hold and audited runs (see `docs/identity.md`, `docs/retention.md`). Not verified against a live identity provider; SAML, groups, MFA and data residency deferred
 - [x] M9 Per-organization enrichment spend limits (per run and per day) and opt-in scheduled re-verification of stale contacts (see `docs/enrichment.md`); firmographic waterfall deferred
 - [x] M10 Search export (companies; people with permission, reason, suppression exclusion and audit) and result facets (see `docs/search.md`)
+- [x] M11 Workflow triggers for account status changes and contact coverage gaps (see `docs/workflows.md`)
 
 ## Production data policy
 
