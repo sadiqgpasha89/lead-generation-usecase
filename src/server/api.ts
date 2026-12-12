@@ -21,6 +21,8 @@ import { setOutboundPaused } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } from "@/modules/governance/suppression";
 import * as icp from "@/modules/icp/service";
+import * as audiences from "@/modules/audiences/service";
+import * as intent from "@/modules/intent/service";
 import * as inbound from "@/modules/inbound/service";
 import * as inbox from "@/modules/inbox/service";
 import * as intelligence from "@/modules/intelligence/service";
@@ -215,6 +217,20 @@ body("events", intelligence.eventInput, (ctx, d) => intelligence.createMarketing
 get("seo/plans", (ctx) => intelligence.listSeoPlans(ctx));
 body("seo/plans", intelligence.seoPlanInput, (ctx, d) => intelligence.createSeoPlan(ctx, d), 201);
 get("analytics/forecast", (ctx) => intelligence.computePipelineForecast(ctx));
+
+/* enterprise GTM: audiences and intent topics */
+get("audiences", (ctx) => audiences.listAudiences(ctx));
+body("audiences", audiences.audienceInput, (ctx, d) => audiences.createAudience(ctx, d), 201);
+get("audiences/:id", (ctx, { params, query }) => audiences.getAudience(ctx, params[0]!, audiences.memberQuery.parse(query)));
+get("audiences/:id/export", async (ctx, { params }) => csv("audience.csv", await audiences.exportAudience(ctx, params[0]!)));
+body("audiences/:id/refresh", empty, (ctx, _d, [id]) => audiences.refreshAudience(ctx, id!));
+body("audiences/:id/members", z.object({ accountIds: z.array(z.uuid()).min(1).max(500) }), (ctx, d, [id]) => audiences.addMembers(ctx, id!, d.accountIds));
+body("audiences/:id/members/remove", z.object({ accountId: z.uuid() }), (ctx, d, [id]) => audiences.removeMember(ctx, id!, d.accountId));
+get("intent/topics", (ctx) => intent.listTopics(ctx));
+body("intent/topics", intent.topicInput, (ctx, d) => intent.createTopic(ctx, d), 201);
+get("intent/topics/:id/accounts", (ctx, { params, query }) => intent.listTopicAccounts(ctx, params[0]!, intent.topicAccountsQuery.parse(query)));
+body("intent/observations", intent.observationsInput, (ctx, d) => intent.recordObservations(ctx, d), 201);
+get("accounts/:id/intent", (ctx, { params }) => intent.getAccountIntent(ctx, params[0]!));
 
 /** Literal segments win over parameters; ":id" matches only UUIDs, so malformed ids are simply not found. */
 function match(method: string, segments: string[]): { route: Route; params: string[] } | null {

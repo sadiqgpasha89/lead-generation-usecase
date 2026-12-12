@@ -148,7 +148,7 @@ export function decodeCursor(raw: string): [number, string] {
 
 const scoreExpr = sql<number>`coalesce(${scoreSnapshots.totalScore}, -1)`;
 
-function accountFilters(organizationId: string, q: AccountQuery): SQL[] {
+export function accountFilters(organizationId: string, q: AccountQuery): SQL[] {
   const where: SQL[] = [eq(accounts.organizationId, organizationId), isNull(accounts.deletedAt)];
   if (q.q) {
     const like = `%${q.q.replace(/[\\%_]/g, "\\$&")}%`;

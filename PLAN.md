@@ -1,0 +1,41 @@
+# Plan: Enterprise GTM Intelligence brief → existing KAN Growth Engine
+
+Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision: **evolve the existing application** (Next.js 16, Drizzle/Postgres with RLS, Better Auth, Vercel Workflow) rather than rewrite it. Baseline before this work: typecheck, lint, 113 tests, workflow tests and build all green.
+
+## Gap analysis (brief → existing → work)
+
+| Brief module | Existing | Status after M1/M2 | Remaining work |
+|---|---|---|---|
+| Tenancy, RBAC, audit, RLS | 8 roles, RLS on all tenant tables, append-only audit | Reused; `audience:write`, `intent:write` added | SSO/SAML, SCIM, MFA, ABAC/field-level policy |
+| ICP Studio + explainable score | ICP versions, 8-dimension `score-v2` | Reused | Lookalikes, historical backtest of weights |
+| Company / People search | Accounts and contacts with filters, saved views, cursor paging | Reused | Nested AND/OR conditions, intent/signal filters on the search UI, people search by title synonyms |
+| Buying groups | 7-role buying committee with coverage | Reused | Role-fit evidence, next-stakeholder suggestion |
+| **Audiences / lists** | Only campaign-scoped lists and ABM lists | **M1 done**: static + dynamic account audiences, refresh diff, versions, guardrail, export, audit | Contact-level audiences (needs suppression-aware export), scheduled refresh, computed columns, sharing, CRM sync |
+| **Intent & topics** | None | **M2 done**: topic taxonomy, sourced observations, dedupe, trend, topic account list, use as dynamic-audience criterion | Topic hierarchy/synonym rules, provider adapter (needs licensed provider), alerts on spikes, first-party site collector |
+| Signals / triggers | 9 signal types, review workflow, expiry | Reused | Taxonomy expansion (risk/negative events), source ranking, alert thresholds |
+| Market / competitor intel | Competitor profiles, events, SEO plan | Reused | Watchlists, news ingestion (needs licensed feed), cited report generator, TAM workspace |
+| Context Hub / graph | Source records + facts per account/contact | Partial | Entity resolution review queue beyond dedupe, relationship graph, field-level lineage UI |
+| Enrichment & data quality | Provider interfaces, dedupe | Partial | Provider waterfall with spend limits, quality dashboard, survivorship rules |
+| Workflows | Durable outreach/research workflows, approvals | Partial | No-code builder, triggers on intent/signal, dry-run |
+| AI assistant & agents | 5 bounded agents, RAG over knowledge base | Partial | Context-hub assistant with citations over accounts/signals/intent |
+| MCP server | None | **Not started** | Read tools first, scoped service-account auth, then staged write tools |
+| Connector framework | CRM/email/LLM adapters | Partial | OAuth + field mapping, sync cursors, Salesforce/HubSpot |
+| Enterprise admin | Policies, audit, users | Partial | SSO, data residency, retention automation |
+
+## Milestones
+
+- [x] M0 Audit and baseline (this file)
+- [x] M1 Audiences: migration `0008`, service, API (`/api/v1/audiences/*`), pages (`/app/audiences`), tests
+- [x] M2 Intent topics: service, API (`/api/v1/intent/*`, `/api/v1/accounts/:id/intent`), page (`/app/intent`), tests
+- [ ] M3 MCP read-only server (service-account keys, scopes, per-call audit)
+- [ ] M4 Search upgrade (nested filters, intent filters on Accounts, people search)
+- [ ] M5 Enrichment waterfall and data-quality dashboard
+- [ ] M6 Workflow builder on intent/signal triggers
+- [ ] M7 CRM connector (HubSpot or Salesforce, chosen with the customer) and Context Hub assistant
+- [ ] M8 SSO/SCIM, retention automation
+
+## Production data policy
+
+- No data is invented. Intent rows require a source type, source name and observation time; future-dated rows are rejected.
+- Demo data exists only through `npm run demo` / `db:seed` and is flagged `settings.demo`. A production workspace is created with `npm run bootstrap` and starts empty; data enters through CSV import, discovery with a licensed provider, or the API.
+- Not claimed: any live third-party provider, deployment or legal compliance. See `docs/STATUS.md`.
