@@ -153,11 +153,17 @@ export async function exportContact(ctx: Ctx, contactId: string) {
   });
 }
 
-/** Erases personal data while keeping a hashed suppression so the person cannot be re-imported and contacted. */
+/** Erases personal data while keeping a hashed suppression so the person cannot be re-imported and contacted. Blocked while a legal hold is in force. */
 export async function eraseContact(ctx: Ctx, contactId: string, reason: string): Promise<void> {
   authorize(ctx, "privacy:erase");
-  await withTenant(ctx.organizationId, async (tx) => {
+  await withTenant(ctx.organizationId, (tx) => eraseContactInTx(tx, ctx, contactId, reason));
+}
+
+/** The erasure itself, for callers that already hold a tenant transaction (the data-subject workflow erases several records at once). */
+export async function eraseContactInTx(tx: Tx, ctx: Ctx, contactId: string, reason: string): Promise<void> {
+  {
     const org = ctx.organizationId;
+    if ((await readSettings(tx, org)).settings.legalHold) throw conflict("A legal hold is in force, so personal data cannot be erased until an owner releases it.");
     const [c] = await tx.select().from(contacts).where(and(eq(contacts.organizationId, org), eq(contacts.id, contactId), isNull(contacts.deletedAt))).for("update");
     if (!c) throw notFound("Contact");
     await tx.insert(suppressions).values({ organizationId: org, contactId, emailHash: c.businessEmail ? emailHash(c.businessEmail) : undefined, reason: "Erasure request", source: "privacy", createdBy: ctx.userId }).onConflictDoNothing();
@@ -168,5 +174,5 @@ export async function eraseContact(ctx: Ctx, contactId: string, reason: string):
     await tx.update(audienceMembers).set({ eligibilityStatus: "excluded", exclusionReason: "Erased" }).where(eq(audienceMembers.contactId, contactId));
     await tx.update(contacts).set({ fullName: "Erased contact", firstName: null, businessEmail: null, jobTitle: null, seniority: null, department: null, countryCode: null, verificationStatus: "invalid", deletedAt: new Date() }).where(eq(contacts.id, contactId));
     await audit(tx, ctx, { action: "privacy.contact_erased", objectType: "contact", objectId: contactId, reason });
-  });
+  }
 }
