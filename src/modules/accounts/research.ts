@@ -5,6 +5,7 @@ import { notFound } from "@/lib/errors";
 import { withRetry } from "@/lib/resilience";
 import { enforceEvidence, researchAgent, signalAgent } from "@/modules/agents/definitions";
 import { runAgent } from "@/modules/agents/runtime";
+import { enrichAccountFirmographics } from "@/modules/enrichment/firmographics";
 import { enrichAccountContacts } from "@/modules/enrichment/service";
 import { dataProvider } from "@/modules/integrations/demo-directory";
 import { scoreAccount } from "@/modules/scoring/service";
@@ -87,9 +88,11 @@ export async function synthesizeAccount(organizationId: string, accountId: strin
 }
 
 /** Runs the contact enrichment waterfall. Imported contacts are not outreach-eligible until a lawful basis is reviewed. */
-export async function enrichContacts(organizationId: string, accountId: string, runKey: string): Promise<{ contacts: number; usableContacts: number; spentUsd: number }> {
+export async function enrichContacts(organizationId: string, accountId: string, runKey: string): Promise<{ contacts: number; usableContacts: number; spentUsd: number; firmographicsFilled: string[] }> {
+  // Company attributes first (they feed scoring and eligibility), best effort: a firmographic problem never blocks contact enrichment.
+  const firmo = await enrichAccountFirmographics(organizationId, accountId, { runKey }).catch(() => null);
   const result = await enrichAccountContacts(organizationId, accountId, { runKey });
-  return { contacts: result.contactsAccepted, usableContacts: result.usableContacts, spentUsd: result.spentUsd };
+  return { contacts: result.contactsAccepted, usableContacts: result.usableContacts, spentUsd: result.spentUsd + (firmo?.spentUsd ?? 0), firmographicsFilled: firmo?.filled ?? [] };
 }
 
 export async function detectSignals(organizationId: string, accountId: string, runId: string): Promise<{ created: number }> {

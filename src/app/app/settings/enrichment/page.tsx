@@ -3,6 +3,7 @@ import { WaterfallEditor } from "@/components/waterfall-editor";
 import { ActionButton, ApiForm } from "@/components/client";
 import { Card, Empty, Facts, PageHeader } from "@/components/ui";
 import { getBudget } from "@/modules/enrichment/budget";
+import { getFirmographicWaterfall } from "@/modules/enrichment/firmographics";
 import { countStale } from "@/modules/enrichment/reverify";
 import { STALE_VERIFICATION_DAYS } from "@/modules/quality/service";
 import { load, pageSession } from "@/lib/page";
@@ -14,6 +15,7 @@ export const metadata = { title: "Enrichment waterfall" };
 export default async function EnrichmentSettings() {
   const { ctx } = await pageSession();
   const steps = await load(getWaterfall(ctx));
+  const firmo = await load(getFirmographicWaterfall(ctx));
   const budget = await load(getBudget(ctx));
   const stale = await load(countStale(ctx.organizationId));
   const manage = can(ctx.role, "integration:manage");
@@ -26,6 +28,10 @@ export default async function EnrichmentSettings() {
         <p className="mt-4 text-sm text-slate-600">Stop target: {TARGET_USABLE_CONTACTS} contacts with a business email that is verified or provider-reported. Budget per account run: ${DEFAULT_MAX_COST_USD.toFixed(2)}. Imported contacts still need a reviewed lawful basis before any outreach.</p>
       </Card>
       <div className="mt-4 space-y-4">
+        <Card title="Company data (firmographics)">
+          {firmo.length ? <WaterfallEditor initial={firmo} canEdit={can(ctx.role, "integration:manage")} endpoint="enrichment/firmographic-waterfall" /> : <Empty title="No firmographic provider configured">A licensed provider must implement POST /accounts/firmographics (see docs/enrichment.md). Nothing is fetched until one is configured.</Empty>}
+          <p className="mt-4 text-sm text-slate-600">Runs before contact enrichment. Fills only fields that are still empty (industry, size band, country, technologies); existing values are never overwritten and every accepted record keeps its provider, time and confidence. Shares the spend limits below.</p>
+        </Card>
         <Card title="Spend limits" actions={manage ? <ApiForm small trigger="Change limits" endpoint="enrichment/budget" success="Limits saved." fields={[
           { name: "perRunUsd", label: "Per account run (USD)", type: "number", required: true, value: budget.perRunUsd }, { name: "dailyUsd", label: "Per day, all runs (USD, 0 switches paid enrichment off)", type: "number", required: true, value: budget.dailyUsd },
           { name: "autoReverify", label: "Re-verify stale contacts automatically (uses the daily limit)", type: "checkbox", value: budget.autoReverify }, { name: "reason", label: "Reason", required: true },

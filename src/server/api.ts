@@ -28,6 +28,7 @@ import * as mcpKeys from "@/modules/mcp/keys";
 import * as crm from "@/modules/crm/service";
 import * as enrichment from "@/modules/enrichment/service";
 import * as enrichBudget from "@/modules/enrichment/budget";
+import * as firmographics from "@/modules/enrichment/firmographics";
 import * as reverify from "@/modules/enrichment/reverify";
 import * as intent from "@/modules/intent/service";
 import * as quality from "@/modules/quality/service";
@@ -248,6 +249,8 @@ get("accounts/:id/intent", (ctx, { params }) => intent.getAccountIntent(ctx, par
 /* enrichment waterfall and data quality */
 get("enrichment/waterfall", (ctx) => enrichment.getWaterfall(ctx));
 body("enrichment/waterfall", enrichment.waterfallInput, (ctx, d) => enrichment.setWaterfall(ctx, d));
+get("enrichment/firmographic-waterfall", (ctx) => firmographics.getFirmographicWaterfall(ctx));
+body("enrichment/firmographic-waterfall", firmographics.firmographicWaterfallInput, (ctx, d) => firmographics.setFirmographicWaterfall(ctx, d));
 get("enrichment/attempts", (ctx, { query }) => enrichment.listAttempts(ctx, enrichment.attemptsQuery.parse(query)));
 body("accounts/:id/enrich", empty, (ctx, _d, [id]) => jobs.requestEnrichment(ctx, id!), 202);
 get("data-quality", (ctx) => quality.getDataQuality(ctx));

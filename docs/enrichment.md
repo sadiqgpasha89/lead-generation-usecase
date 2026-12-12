@@ -25,3 +25,13 @@ Settings, Enrichment. Changing limits needs `integration:manage`, a reason, and 
 - **Re-verification:** contact emails whose last check is older than 180 days (or never checked) are re-checked with the verification provider. Invalid results downgrade the contact so it stops counting as usable; verified results refresh the date; inconclusive results change nothing. It never fetches new people.
 - **Scheduled** runs happen from the maintenance cron only when "Re-verify stale contacts automatically" is on (off by default), up to 50 contacts per run, oldest first, within the daily limit. "Re-verify now" runs the same logic manually. Spend is recorded as `reverification` attempts, one row per account per day.
 - A failing provider stops the run; the next scheduled run continues. Not verified against a live verification provider.
+
+## Firmographic waterfall (M12)
+
+Settings, Enrichment, "Company data". Providers are ordered per organization (stored with capability `firmographics`, separate from the contact order). It runs first inside the durable enrichment step, then contact enrichment follows; a firmographic problem never blocks contacts.
+
+- **Fills only what is empty:** industry, employee band, country, technologies (technologies only when the account has none). Existing values are never overwritten, whoever entered them, and the legal name is never changed.
+- **Validation:** records are Zod-validated (country is a two-letter code, employee band looks like `1001-5000` or `5000+`); a malformed record is rejected whole. Records below 0.5 confidence are ignored.
+- **Provenance:** each accepted record becomes a source record (provider, retrieval time, confidence, what was filled) and an audit entry listing the field names filled. The account is re-scored after a fill.
+- **Controls:** stops when nothing is missing, honours the same per-run and daily limits as contact enrichment (a provider call costs the provider's per-record price), per-provider circuit breaker, replay-safe attempt log (`firmographics` stage).
+- **Provider contract** (defined by this repo for a licensed adapter): `POST /accounts/firmographics` with `{ "domain": "x.com" }` returns `null` or `{ ref, industry?, employeeBand?, countryCode?, technologies?, legalName?, confidence }`. Not verified against any real vendor; the demo provider serves fictional data only.

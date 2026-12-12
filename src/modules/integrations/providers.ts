@@ -4,7 +4,7 @@ import { AppError } from "@/lib/errors";
 import { CircuitBreaker, withRetry } from "@/lib/resilience";
 import { demoDirectory, type DirectoryCompany, type DirectoryContact, type DirectoryEvidence } from "./demo-directory";
 
-export type ProviderCapability = "account_discovery" | "account_research" | "contact_enrichment" | "contact_verification" | "signal_detection";
+export type ProviderCapability = "account_discovery" | "account_research" | "contact_enrichment" | "contact_verification" | "signal_detection" | "firmographic_enrichment";
 
 export type ProviderMetadata = {
   readonly id: string;
@@ -40,6 +40,13 @@ export interface ContactEnrichmentProvider {
   contacts(domain: string): Promise<DirectoryContact[]>;
 }
 
+/** Company attributes for one domain. Every field is optional: a provider reports only what it knows. */
+export type Firmographics = { ref: string; legalName?: string; industry?: string; employeeBand?: string; countryCode?: string; technologies?: string[]; confidence: number };
+export interface FirmographicProvider {
+  readonly meta: ProviderMetadata;
+  firmographics(domain: string): Promise<Firmographics | null>;
+}
+
 export interface ContactVerificationProvider {
   readonly meta: ProviderMetadata;
   verify(email: string): Promise<{ status: "verified" | "provider_reported" | "invalid" | "unverified"; confidence: number; checkedAt: string }>;
@@ -71,7 +78,7 @@ const demoMeta: ProviderMetadata = {
   rateLimitPerMin: 120,
 };
 
-export const demoProviders: AccountDiscoveryProvider & AccountResearchProvider & ContactEnrichmentProvider & ContactVerificationProvider & SignalProvider = {
+export const demoProviders: AccountDiscoveryProvider & AccountResearchProvider & ContactEnrichmentProvider & ContactVerificationProvider & SignalProvider & FirmographicProvider = {
   meta: demoMeta,
   async health() {
     return { ok: env().DEMO_MODE, detail: env().DEMO_MODE ? "Demo directory active (.example domains only)." : "Disabled outside DEMO_MODE." };
@@ -87,6 +94,10 @@ export const demoProviders: AccountDiscoveryProvider & AccountResearchProvider &
   },
   evidence: (domain) => demoDirectory.evidence(domain),
   contacts: (domain) => demoDirectory.contacts(domain),
+  async firmographics(domain) {
+    const [c] = await demoDirectory.search({ markets: [], industries: [] }, 50).then((all) => all.filter((x) => x.domain === domain));
+    return c ? { ref: c.ref, legalName: c.legalName, industry: c.industry, employeeBand: c.employeeBand, countryCode: c.countryCode, technologies: c.technologies, confidence: 0.7 } : null;
+  },
   async verify(email) {
     if (!email.endsWith(".example")) return { status: "unverified", confidence: 0.2, checkedAt: new Date().toISOString() };
     return { status: "verified", confidence: 0.9, checkedAt: new Date().toISOString() };
@@ -110,9 +121,14 @@ const httpContactSchema = z.array(z.object({
   seniority: z.string(), countryCode: z.string(), verification: z.enum(["verified", "provider_reported", "unverified"]), confidence: z.number(),
 }));
 
+const httpFirmographicSchema = z.object({
+  ref: z.string(), legalName: z.string().optional(), industry: z.string().optional(), employeeBand: z.string().optional(), countryCode: z.string().optional(),
+  technologies: z.array(z.string()).optional(), confidence: z.number(),
+}).nullable();
+
 const httpBreaker = new CircuitBreaker("Licensed data provider");
 
-function createHttpProvider(): AccountDiscoveryProvider & AccountResearchProvider & ContactEnrichmentProvider & SignalProvider {
+function createHttpProvider(): AccountDiscoveryProvider & AccountResearchProvider & ContactEnrichmentProvider & SignalProvider & FirmographicProvider {
   const baseUrl = env().DATA_PROVIDER_URL!.replace(/\/$/, "");
   const apiKey = env().DATA_PROVIDER_API_KEY ?? "";
   const post = async <T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T> => {
@@ -133,7 +149,7 @@ function createHttpProvider(): AccountDiscoveryProvider & AccountResearchProvide
       id: "licensed_http",
       displayName: "Configured Licensed Data Provider",
       simulated: false,
-      capabilities: ["account_discovery", "account_research", "contact_enrichment", "signal_detection"],
+      capabilities: ["account_discovery", "account_research", "contact_enrichment", "signal_detection", "firmographic_enrichment"],
       costPerRecordUsd: 0.05,
       rateLimitPerMin: 60,
     },
@@ -144,6 +160,8 @@ function createHttpProvider(): AccountDiscoveryProvider & AccountResearchProvide
     evidence: (domain) => post("/accounts/evidence", { domain }, httpEvidenceSchema),
     contacts: (domain) => post("/contacts/enrich", { domain }, httpContactSchema),
     fetchEvents: (domain) => post("/signals/events", { domain }, httpEvidenceSchema),
+    // Contract this repo defines for a licensed provider adapter: POST /accounts/firmographics {domain} returns one object or null.
+    firmographics: (domain) => post("/accounts/firmographics", { domain }, httpFirmographicSchema),
   };
 }
 
@@ -155,6 +173,19 @@ export const setDiscoveryProviders = (providers: AccountDiscoveryProvider[] | un
 export function getDiscoveryProviders(): AccountDiscoveryProvider[] {
   if (customDiscoveryProviders) return customDiscoveryProviders;
   const list: AccountDiscoveryProvider[] = [];
+  if (env().DATA_PROVIDER_URL) list.push(createHttpProvider());
+  if (env().DEMO_MODE) list.push(demoProviders);
+  return list;
+}
+
+let customFirmographicProviders: FirmographicProvider[] | undefined;
+export const setFirmographicProviders = (providers: FirmographicProvider[] | undefined): void => {
+  customFirmographicProviders = providers;
+};
+
+export function getFirmographicProviders(): FirmographicProvider[] {
+  if (customFirmographicProviders) return customFirmographicProviders;
+  const list: FirmographicProvider[] = [];
   if (env().DATA_PROVIDER_URL) list.push(createHttpProvider());
   if (env().DEMO_MODE) list.push(demoProviders);
   return list;
