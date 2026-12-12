@@ -3,7 +3,7 @@ import type { Ctx } from "@/modules/governance/permissions";
 import { listViews } from "@/modules/admin/service";
 import { ApiForm } from "./client";
 
-export async function SavedViews({ ctx, page, path, params }: { ctx: Ctx; page: "accounts" | "signals" | "leads" | "contacts"; path: string; params: Record<string, string> }) {
+export async function SavedViews({ ctx, page, path, params }: { ctx: Ctx; page: "accounts" | "signals" | "leads" | "contacts" | "search_companies" | "search_people"; path: string; params: Record<string, string> }) {
   const views = await listViews(ctx, page);
   const filters = Object.fromEntries(Object.entries(params).filter(([k]) => k !== "page" && k !== "cursor"));
   const query = new URLSearchParams(filters).toString();

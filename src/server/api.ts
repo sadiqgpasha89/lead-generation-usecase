@@ -22,6 +22,8 @@ import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } from "@/modules/governance/suppression";
 import * as icp from "@/modules/icp/service";
 import * as audiences from "@/modules/audiences/service";
+import * as search from "@/modules/search/service";
+import { fieldCatalogue } from "@/modules/search/filter";
 import * as mcpKeys from "@/modules/mcp/keys";
 import * as intent from "@/modules/intent/service";
 import * as inbound from "@/modules/inbound/service";
@@ -232,6 +234,11 @@ body("intent/topics", intent.topicInput, (ctx, d) => intent.createTopic(ctx, d),
 get("intent/topics/:id/accounts", (ctx, { params, query }) => intent.listTopicAccounts(ctx, params[0]!, intent.topicAccountsQuery.parse(query)));
 body("intent/observations", intent.observationsInput, (ctx, d) => intent.recordObservations(ctx, d), 201);
 get("accounts/:id/intent", (ctx, { params }) => intent.getAccountIntent(ctx, params[0]!));
+
+/* advanced search */
+body("search/companies", search.companySearchInput, (ctx, d) => search.searchCompanies(ctx, d));
+body("search/people", search.peopleSearchInput, (ctx, d) => search.searchPeople(ctx, d));
+get("search/fields", async (ctx, { query }) => { authorize(ctx, "data:read"); return fieldCatalogue(query.scope === "contacts" ? "contacts" : "accounts"); });
 
 /* MCP service accounts (administrators only) */
 get("service-accounts", (ctx) => mcpKeys.listServiceAccounts(ctx));

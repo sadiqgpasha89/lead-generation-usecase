@@ -5,6 +5,7 @@ import { withTenant, type Tx } from "@/db/tenant";
 import { toCsv } from "@/lib/csv";
 import { conflict, invalid, notFound } from "@/lib/errors";
 import { accountFilters } from "@/modules/accounts/service";
+import { intentExists } from "@/modules/search/filter";
 import { audit } from "@/modules/audit/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 
@@ -27,14 +28,7 @@ export const audienceInput = z.object({
 
 async function matchingAccountIds(tx: Tx, organizationId: string, c: AudienceCriteria): Promise<string[]> {
   const where = accountFilters(organizationId, { q: c.q, country: c.country, industry: c.industry, status: c.status, minScore: c.minScore, limit: 1 });
-  if (c.intentTopicId) {
-    const since = new Date(Date.now() - (c.intentLookbackDays ?? 30) * 86_400_000).toISOString();
-    where.push(sql`exists (
-      select 1 from intent_observations o
-      where o.organization_id = ${organizationId} and o.account_id = ${accounts.id} and o.topic_id = ${c.intentTopicId}
-        and o.score >= ${c.minIntentScore ?? 0} and o.observed_at >= ${since}::timestamptz
-        and o.observed_at = (select max(o2.observed_at) from intent_observations o2 where o2.account_id = o.account_id and o2.topic_id = o.topic_id))`);
-  }
+  if (c.intentTopicId) where.push(intentExists(organizationId, sql`${accounts.id}`, c.intentTopicId, c.minIntentScore ?? 0, c.intentLookbackDays ?? 30));
   // minScore needs the score join used by accountFilters; keep this query self-contained.
   const rows = await tx.execute(sql`select ${accounts.id} as id from ${accounts}
     left join lead_score_snapshots on lead_score_snapshots.account_id = ${accounts.id} and lead_score_snapshots.is_latest = true

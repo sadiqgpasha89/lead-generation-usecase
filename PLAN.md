@@ -8,7 +8,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 |---|---|---|---|
 | Tenancy, RBAC, audit, RLS | 8 roles, RLS on all tenant tables, append-only audit | Reused; `audience:write`, `intent:write` added | SSO/SAML, SCIM, MFA, ABAC/field-level policy |
 | ICP Studio + explainable score | ICP versions, 8-dimension `score-v2` | Reused | Lookalikes, historical backtest of weights |
-| Company / People search | Accounts and contacts with filters, saved views, cursor paging | Reused | Nested AND/OR conditions, intent/signal filters on the search UI, people search by title synonyms |
+| Company / People search | Accounts and contacts with filters, saved views, cursor paging | **Done (M4)** | **M4 done**: export of results, facets, fuzzy ranking |
 | Buying groups | 7-role buying committee with coverage | Reused | Role-fit evidence, next-stakeholder suggestion |
 | **Audiences / lists** | Only campaign-scoped lists and ABM lists | **M1 done**: static + dynamic account audiences, refresh diff, versions, guardrail, export, audit | Contact-level audiences (needs suppression-aware export), scheduled refresh, computed columns, sharing, CRM sync |
 | **Intent & topics** | None | **M2 done**: topic taxonomy, sourced observations, dedupe, trend, topic account list, use as dynamic-audience criterion | Topic hierarchy/synonym rules, provider adapter (needs licensed provider), alerts on spikes, first-party site collector |
@@ -28,7 +28,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M1 Audiences: migration `0008`, service, API (`/api/v1/audiences/*`), pages (`/app/audiences`), tests
 - [x] M2 Intent topics: service, API (`/api/v1/intent/*`, `/api/v1/accounts/:id/intent`), page (`/app/intent`), tests
 - [x] M3 MCP read-only server: 9 tools, hashed service-account keys, per-call audit (see `AI_AND_MCP.md`); OAuth and write tools deferred
-- [ ] M4 Search upgrade (nested filters, intent filters on Accounts, people search)
+- [x] M4 Search upgrade: nested AND/OR/NOT filters, signal/intent/audience conditions, people search with title synonyms, shareable URLs and saved views (see `docs/search.md`); export and facets deferred
 - [ ] M5 Enrichment waterfall and data-quality dashboard
 - [ ] M6 Workflow builder on intent/signal triggers
 - [ ] M7 CRM connector (HubSpot or Salesforce, chosen with the customer) and Context Hub assistant

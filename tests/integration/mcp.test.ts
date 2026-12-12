@@ -69,7 +69,7 @@ describe("MCP tools", () => {
     const topic = await createTopic(marketer, { name: `MCP topic ${uniq()}`, keywords: [] });
     await recordObservations(marketer, { topicId: topic.id, observations: [{ domain, score: 66, observedAt: new Date(Date.now() - 3600_000), sourceType: "first_party", sourceName: "Site analytics" }] });
 
-    const search = JSON.parse(text(await call(key, "search_companies", { q: domain })));
+    const search = JSON.parse(text(await call(key, "search_companies", { filter: { field: "domain", op: "eq", value: domain } })));
     expect(search.result.companies).toHaveLength(1);
     expect(search.retrievedAt).toBeTruthy();
     const trends = JSON.parse(text(await call(key, "get_topic_trends", { topicId: topic.id })));
@@ -94,7 +94,7 @@ describe("MCP tools", () => {
     expect(text(r)).toContain("NOT_FOUND");
     const bad = await call(key, "get_company_profile", { accountId: "not-a-uuid" });
     expect(bad.body!.result.isError).toBe(true);
-    const own = JSON.parse(text(await call(key, "search_companies", { q: "other-" })));
+    const own = JSON.parse(text(await call(key, "search_companies", { filter: { field: "domain", op: "contains", value: "other-" } })));
     expect(own.result.companies).toHaveLength(0);
   });
 

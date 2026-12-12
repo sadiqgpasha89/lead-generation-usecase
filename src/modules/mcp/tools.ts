@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { accountQuery, getAccount, listAccounts } from "@/modules/accounts/service";
+import { getAccount } from "@/modules/accounts/service";
+import { filterSchema } from "@/modules/search/filter";
+import { searchCompanies } from "@/modules/search/service";
 import { getBuyingCommittee } from "@/modules/accounts/committee";
 import { getAudience, listAudiences, memberQuery } from "@/modules/audiences/service";
 import type { Ctx } from "@/modules/governance/permissions";
@@ -19,9 +21,9 @@ const tool = <S extends z.ZodRawShape>(t: { name: string; title: string; descrip
 export const TOOLS: McpTool[] = [
   tool({
     name: "search_companies", title: "Search companies",
-    description: "Search the workspace's accounts by text, country, industry, status or minimum fit score. Returns a page with a cursor.",
-    input: { q: z.string().max(100).optional(), country: z.string().length(2).optional(), industry: z.string().max(100).optional(), status: accountQuery.shape.status, minScore: z.number().int().min(0).max(100).optional(), cursor: z.string().max(200).optional(), limit: z.number().int().min(1).max(50).default(25) },
-    run: async (ctx, a) => { const r = await listAccounts(ctx, accountQuery.parse(a)); return { companies: r.rows, nextCursor: r.nextCursor }; },
+    description: "Search the workspace's accounts. `filter` is a nested condition tree: a group {op:'and'|'or', not?, children:[...]} or a condition {field, op, value}. Fields: name, domain, country, industry, employeeBand, status, technology, score, signal, intent, inAudience, hasContacts. Example: {\"op\":\"and\",\"children\":[{\"field\":\"industry\",\"op\":\"eq\",\"value\":\"Logistics\"},{\"field\":\"score\",\"op\":\"gte\",\"value\":60}]}. Ordered by fit score; page with the returned cursor.",
+    input: { filter: z.record(z.string(), z.unknown()).optional(), cursor: z.string().max(200).optional(), limit: z.number().int().min(1).max(50).default(25) },
+    run: async (ctx, a) => { const r = await searchCompanies(ctx, { filter: a.filter === undefined ? undefined : filterSchema.parse(a.filter), cursor: a.cursor, limit: a.limit }); return { companies: r.rows, total: r.total, nextCursor: r.nextCursor }; },
   }),
   tool({
     name: "get_company_profile", title: "Get company profile",

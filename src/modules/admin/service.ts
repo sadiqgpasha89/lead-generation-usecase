@@ -182,7 +182,7 @@ export async function listAudit(ctx: Ctx, q: z.infer<typeof auditQuery>) {
 }
 
 /* ── saved views ── */
-export const savedViewInput = z.object({ page: z.enum(["accounts", "signals", "leads", "contacts"]), name: z.string().trim().min(2).max(60), query: z.string().max(500).regex(/^[\w=&%+.\-]*$/, "Invalid filter string") });
+export const savedViewInput = z.object({ page: z.enum(["accounts", "signals", "leads", "contacts", "search_companies", "search_people"]), name: z.string().trim().min(2).max(60), query: z.string().max(2000).regex(/^[\w=&%+.\-]*$/, "Invalid filter string") });
 
 export async function listViews(ctx: Ctx, page: string) {
   authorize(ctx, "data:read");
