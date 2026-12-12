@@ -42,6 +42,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M14 Free-text company search with deterministic relevance ranking (see `docs/search.md`)
 - [x] M15 Workflow actions that need human approval (`change_status`), bound to account state, audited (see `docs/workflows.md`)
 - [x] M16 Workflow action: send account to HubSpot after approval (see `docs/workflows.md`)
+- [x] M17 Multi-account assistant over an audience or 2–8 accounts, same grounding rules (see `docs/assistant.md`)
 
 ## Production data policy
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AskAssistant } from "@/components/ask-assistant";
 import { ActionButton } from "@/components/client";
 import { Badge, Card, dateTime, Facts, PageHeader, Table } from "@/components/ui";
 import { flatParams, load, pageSession, requireId, type SearchParams } from "@/lib/page";
@@ -29,6 +30,7 @@ export default async function AudiencePage({ params, searchParams }: { params: P
             ["Criteria", audience.kind === "dynamic" ? criteria.join(" · ") || "None" : "Hand-picked accounts"],
           ]} />
         </Card>
+        {can(ctx.role, "agent:run") && audience.memberCount >= 2 && <Card title="Ask about this audience"><AskAssistant audienceId={audience.id} /></Card>}
         <Card title="Accounts">
           <Table caption="Audience accounts" empty="No accounts in this audience." head={["Company", "Industry", "Country", "Status", "Added", ""]} rows={members.map((m) => [
             <Link key="n" className="link" href={`/app/accounts/${m.accountId}`}>{m.name}</Link>, m.industry ?? "Unknown", m.countryCode ?? "—", m.status, `${m.addedVia} · ${dateTime(m.addedAt)}`,
