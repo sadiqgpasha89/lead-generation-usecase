@@ -146,9 +146,9 @@ export function decodeCursor(raw: string): [number, string] {
   }
 }
 
-const scoreExpr = sql<number>`coalesce(${scoreSnapshots.totalScore}, -1)`;
+export const scoreExpr = sql<number>`coalesce(${scoreSnapshots.totalScore}, -1)`;
 
-function accountFilters(organizationId: string, q: AccountQuery): SQL[] {
+export function accountFilters(organizationId: string, q: AccountQuery): SQL[] {
   const where: SQL[] = [eq(accounts.organizationId, organizationId), isNull(accounts.deletedAt)];
   if (q.q) {
     const like = `%${q.q.replace(/[\\%_]/g, "\\$&")}%`;
@@ -161,8 +161,8 @@ function accountFilters(organizationId: string, q: AccountQuery): SQL[] {
   return where;
 }
 
-const scoreJoin = and(eq(scoreSnapshots.accountId, accounts.id), eq(scoreSnapshots.isLatest, true));
-const listColumns = {
+export const scoreJoin = and(eq(scoreSnapshots.accountId, accounts.id), eq(scoreSnapshots.isLatest, true));
+export const listColumns = {
   id: accounts.id, name: accounts.legalName, domain: accounts.primaryDomain, countryCode: accounts.countryCode, industry: accounts.industry,
   employeeBand: accounts.employeeBand, status: accounts.status, lastResearchedAt: accounts.lastResearchedAt, ownerName: users.displayName,
   score: scoreSnapshots.totalScore, scoreLabel: scoreSnapshots.label, confidence: scoreSnapshots.confidence,

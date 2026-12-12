@@ -7,11 +7,12 @@ import { log } from "@/lib/logger";
 import { createRun, finishRun, type RunSpec } from "@/modules/agents/runtime";
 import type { GenerateInput } from "@/modules/content/service";
 import { processCampaign } from "@/modules/outreach/service";
-import { classifyReplyWorkflow, discoverAccountsWorkflow, generateContentWorkflow, researchAccountWorkflow, salesHandoffWorkflow } from "./index";
+import { classifyReplyWorkflow, discoverAccountsWorkflow, enrichAccountWorkflow, generateContentWorkflow, researchAccountWorkflow, salesHandoffWorkflow } from "./index";
 import { outreachSequenceWorkflow } from "./outreach";
 
 export type Job =
   | { name: "researchAccount"; args: [accountId: string] }
+  | { name: "enrichAccount"; args: [accountId: string] }
   | { name: "discoverAccounts"; args: [icpVersionId: string] }
   | { name: "generateContent"; args: [userId: string, input: GenerateInput] }
   | { name: "classifyReply"; args: [replyId: string] }
@@ -43,6 +44,7 @@ export async function startRun(organizationId: string, runId: string, job: Job):
   };
   const starters = {
     researchAccount: () => call(researchAccountWorkflow, [organizationId, runId, ...(job.args as [string])]),
+    enrichAccount: () => call(enrichAccountWorkflow, [organizationId, runId, ...(job.args as [string])]),
     discoverAccounts: () => call(discoverAccountsWorkflow, [organizationId, runId, ...(job.args as [string])]),
     generateContent: () => call(generateContentWorkflow, [organizationId, runId, ...(job.args as [string, GenerateInput])]),
     classifyReply: () => call(classifyReplyWorkflow, [organizationId, runId, ...(job.args as [string])]),

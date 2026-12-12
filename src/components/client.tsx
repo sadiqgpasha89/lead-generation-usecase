@@ -120,6 +120,18 @@ function readForm(form: HTMLFormElement, fields: Field[]): Record<string, unknow
       else out[f.name] = raw;
     }
   }
+  return nest(out);
+}
+
+/** Turns "criteria.industry" style field names into nested objects. */
+function nest(flat: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(flat)) {
+    const parts = key.split(".");
+    let node = out;
+    parts.slice(0, -1).forEach((part, i) => { node = (node[part] ??= /^\d+$/.test(parts[i + 1]!) ? [] : {}) as Record<string, unknown>; });
+    node[parts.at(-1)!] = value;
+  }
   return out;
 }
 

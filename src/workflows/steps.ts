@@ -43,9 +43,13 @@ export async function synthesizeStep(org: string, accountId: string, runId: stri
   "use step";
   return guard(() => research.synthesizeAccount(org, accountId, runId));
 }
-export async function contactsStep(org: string, accountId: string) {
+export async function contactsStep(org: string, accountId: string, runKey: string) {
   "use step";
-  return guard(() => research.enrichContacts(org, accountId));
+  return guard(() => research.enrichContacts(org, accountId, runKey));
+}
+export async function enrichStep(org: string, accountId: string, runKey: string) {
+  "use step";
+  return guard(() => research.enrichContacts(org, accountId, runKey));
 }
 export async function signalsStep(org: string, accountId: string, runId: string) {
   "use step";

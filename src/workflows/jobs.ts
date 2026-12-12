@@ -24,6 +24,16 @@ export async function requestResearch(ctx: Ctx, accountId: string) {
   return launch(ctx.organizationId, { name: "researchAccount", args: [accountId] }, { idempotencyKey: `research:${accountId}:${minute()}`, initiatedBy: ctx.userId, parentObjectType: "account", parentObjectId: accountId, inputSummary: { accountId } });
 }
 
+export async function requestEnrichment(ctx: Ctx, accountId: string) {
+  authorize(ctx, "agent:run");
+  await withTenant(ctx.organizationId, async (tx) => {
+    const [a] = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.organizationId, ctx.organizationId), eq(accounts.id, accountId)));
+    if (!a) throw notFound("Account");
+    await audit(tx, ctx, { action: "enrichment.requested", objectType: "account", objectId: accountId });
+  });
+  return launch(ctx.organizationId, { name: "enrichAccount", args: [accountId] }, { idempotencyKey: `enrich:${accountId}:${minute()}`, initiatedBy: ctx.userId, parentObjectType: "account", parentObjectId: accountId, inputSummary: { accountId } });
+}
+
 export async function requestDiscovery(ctx: Ctx, icpProfileId: string) {
   authorize(ctx, "agent:run");
   const { current, profile } = await getIcp(ctx, icpProfileId);

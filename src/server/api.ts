@@ -21,6 +21,18 @@ import { setOutboundPaused } from "@/modules/governance/kill-switch";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } from "@/modules/governance/suppression";
 import * as icp from "@/modules/icp/service";
+import * as audiences from "@/modules/audiences/service";
+import * as search from "@/modules/search/service";
+import { fieldCatalogue } from "@/modules/search/filter";
+import * as mcpKeys from "@/modules/mcp/keys";
+import * as crm from "@/modules/crm/service";
+import * as enrichment from "@/modules/enrichment/service";
+import * as intent from "@/modules/intent/service";
+import * as quality from "@/modules/quality/service";
+import * as sso from "@/modules/identity/sso";
+import * as scim from "@/modules/identity/scim";
+import * as retention from "@/modules/retention/service";
+import * as workflowRules from "@/modules/workflows/service";
 import * as inbound from "@/modules/inbound/service";
 import * as inbox from "@/modules/inbox/service";
 import * as intelligence from "@/modules/intelligence/service";
@@ -215,6 +227,79 @@ body("events", intelligence.eventInput, (ctx, d) => intelligence.createMarketing
 get("seo/plans", (ctx) => intelligence.listSeoPlans(ctx));
 body("seo/plans", intelligence.seoPlanInput, (ctx, d) => intelligence.createSeoPlan(ctx, d), 201);
 get("analytics/forecast", (ctx) => intelligence.computePipelineForecast(ctx));
+
+/* enterprise GTM: audiences and intent topics */
+get("audiences", (ctx) => audiences.listAudiences(ctx));
+body("audiences", audiences.audienceInput, (ctx, d) => audiences.createAudience(ctx, d), 201);
+get("audiences/:id", (ctx, { params, query }) => audiences.getAudience(ctx, params[0]!, audiences.memberQuery.parse(query)));
+get("audiences/:id/export", async (ctx, { params }) => csv("audience.csv", await audiences.exportAudience(ctx, params[0]!)));
+body("audiences/:id/refresh", empty, (ctx, _d, [id]) => audiences.refreshAudience(ctx, id!));
+body("audiences/:id/members", z.object({ accountIds: z.array(z.uuid()).min(1).max(500) }), (ctx, d, [id]) => audiences.addMembers(ctx, id!, d.accountIds));
+body("audiences/:id/members/remove", z.object({ accountId: z.uuid() }), (ctx, d, [id]) => audiences.removeMember(ctx, id!, d.accountId));
+get("intent/topics", (ctx) => intent.listTopics(ctx));
+body("intent/topics", intent.topicInput, (ctx, d) => intent.createTopic(ctx, d), 201);
+get("intent/topics/:id/accounts", (ctx, { params, query }) => intent.listTopicAccounts(ctx, params[0]!, intent.topicAccountsQuery.parse(query)));
+body("intent/observations", intent.observationsInput, (ctx, d) => intent.recordObservations(ctx, d), 201);
+get("accounts/:id/intent", (ctx, { params }) => intent.getAccountIntent(ctx, params[0]!));
+
+/* enrichment waterfall and data quality */
+get("enrichment/waterfall", (ctx) => enrichment.getWaterfall(ctx));
+body("enrichment/waterfall", enrichment.waterfallInput, (ctx, d) => enrichment.setWaterfall(ctx, d));
+get("enrichment/attempts", (ctx, { query }) => enrichment.listAttempts(ctx, enrichment.attemptsQuery.parse(query)));
+body("accounts/:id/enrich", empty, (ctx, _d, [id]) => jobs.requestEnrichment(ctx, id!), 202);
+get("data-quality", (ctx) => quality.getDataQuality(ctx));
+
+/* CRM (HubSpot) */
+get("crm/hubspot", (ctx) => crm.getConnection(ctx));
+body("crm/hubspot/connect", empty, (ctx) => crm.connectHubSpot(ctx));
+body("crm/hubspot/disconnect", empty, (ctx) => crm.disconnectHubSpot(ctx));
+body("crm/hubspot/preview", crm.syncInput, (ctx, d) => crm.previewSync(ctx, d));
+body("crm/hubspot/sync", crm.syncInput, (ctx, d) => crm.applySync(ctx, d));
+get("accounts/:id/crm", (ctx, { params }) => crm.getCrmContext(ctx, params[0]!));
+body("accounts/:id/crm/refresh", empty, (ctx, _d, [id]) => crm.refreshAccount(ctx, id!));
+
+/* workflow automation */
+get("workflows", (ctx) => workflowRules.listWorkflows(ctx));
+body("workflows", workflowRules.workflowInput, (ctx, d) => workflowRules.createWorkflow(ctx, d), 201);
+get("workflows/runs", (ctx, { query }) => workflowRules.listRuns(ctx, workflowRules.runsQuery.parse(query)));
+body("workflows/runs/:id/retry", empty, (ctx, _d, [id]) => workflowRules.retryRun(ctx, id!));
+body("workflows/process", empty, (ctx) => workflowRules.processQueue(ctx));
+get("workflows/tasks", (ctx, { query }) => workflowRules.listTasks(ctx, workflowRules.tasksQuery.parse(query)));
+body("workflows/tasks/:id/complete", empty, async (ctx, _d, [id]) => (await workflowRules.completeTask(ctx, id!), done));
+get("workflows/:id", (ctx, { params }) => workflowRules.getWorkflow(ctx, params[0]!));
+body("workflows/:id/versions", workflowRules.versionInput, (ctx, d, [id]) => workflowRules.saveVersion(ctx, id!, d), 201);
+body("workflows/:id/activate", workflowRules.activateInput, (ctx, d, [id]) => workflowRules.activateWorkflow(ctx, id!, d));
+body("workflows/:id/pause", empty, (ctx, _d, [id]) => workflowRules.pauseWorkflow(ctx, id!));
+body("workflows/:id/dry-run", workflowRules.dryRunInput, (ctx, d, [id]) => workflowRules.dryRun(ctx, id!, d));
+
+/* identity: SSO and SCIM */
+get("identity/sso", (ctx) => sso.getSso(ctx));
+body("identity/sso", sso.ssoInput, async (ctx, d) => (await sso.saveSso(ctx, d), done));
+body("identity/sso/test", empty, (ctx) => sso.testSso(ctx));
+body("identity/sso/activate", empty, async (ctx) => (await sso.setSsoStatus(ctx, "active"), done));
+body("identity/sso/disable", empty, async (ctx) => (await sso.setSsoStatus(ctx, "disabled"), done));
+body("identity/sso/domains", sso.domainInput, (ctx, d) => sso.addDomain(ctx, d), 201);
+body("identity/sso/domains/:id/verify", empty, (ctx, _d, [id]) => sso.verifyDomain(ctx, id!));
+body("identity/sso/domains/:id/remove", empty, async (ctx, _d, [id]) => (await sso.removeDomain(ctx, id!), done));
+get("identity/scim/tokens", (ctx) => scim.listScimTokens(ctx));
+body("identity/scim/tokens", scim.scimTokenInput, (ctx, d) => scim.createScimToken(ctx, d), 201);
+body("identity/scim/tokens/:id/revoke", empty, async (ctx, _d, [id]) => (await scim.revokeScimToken(ctx, id!), done));
+
+/* data retention */
+get("retention", (ctx) => retention.getRetention(ctx));
+body("retention/policy", retention.policyInput, async (ctx, d) => (await retention.setPolicy(ctx, d), done));
+body("retention/legal-hold", retention.holdInput, async (ctx, d) => (await retention.setLegalHold(ctx, d), done));
+body("retention/run", retention.runInput, (ctx, d) => retention.runRetention(ctx.organizationId, ctx, d));
+
+/* advanced search */
+body("search/companies", search.companySearchInput, (ctx, d) => search.searchCompanies(ctx, d));
+body("search/people", search.peopleSearchInput, (ctx, d) => search.searchPeople(ctx, d));
+get("search/fields", async (ctx, { query }) => { authorize(ctx, "data:read"); return fieldCatalogue(query.scope === "contacts" ? "contacts" : "accounts"); });
+
+/* MCP service accounts (administrators only) */
+get("service-accounts", (ctx) => mcpKeys.listServiceAccounts(ctx));
+body("service-accounts", mcpKeys.serviceAccountInput, (ctx, d) => mcpKeys.createServiceAccount(ctx, d), 201);
+body("service-accounts/:id/revoke", empty, async (ctx, _d, [id]) => (await mcpKeys.revokeServiceAccount(ctx, id!), done));
 
 /** Literal segments win over parameters; ":id" matches only UUIDs, so malformed ids are simply not found. */
 function match(method: string, segments: string[]): { route: Route; params: string[] } | null {

@@ -6,7 +6,9 @@ import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { errorResponse, json, newRequestId } from "@/lib/http";
 import { allOrganizationIds, runMaintenance } from "@/modules/admin/service";
+import { cleanTechnicalData, runRetention } from "@/modules/retention/service";
 import { processCampaign } from "@/modules/outreach/service";
+import { drainRuns } from "@/modules/workflows/service";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,9 +25,12 @@ export async function GET(request: Request) {
       const active = await withTenant(org, (tx) => tx.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.organizationId, org), eq(campaigns.status, "active"))));
       let sent = 0;
       for (const c of active) sent += (await processCampaign(org, c.id)).sent;
-      summary.push({ ...result, sent });
+      const workflows = await drainRuns(org);
+      const retention = await runRetention(org, null, { dryRun: false });
+      summary.push({ ...result, sent, workflowRunsProcessed: workflows.processed, retention: retention.status, retentionDeleted: retention.results.reduce((n, r) => n + r.deleted, 0) });
     }
-    return json({ data: summary, meta: { requestId } }, 200, requestId);
+    const technical = await cleanTechnicalData();
+    return json({ data: summary, meta: { requestId, technical } }, 200, requestId);
   } catch (error) {
     return errorResponse(error, requestId);
   }

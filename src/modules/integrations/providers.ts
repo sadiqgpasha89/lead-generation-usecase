@@ -160,6 +160,20 @@ export function getDiscoveryProviders(): AccountDiscoveryProvider[] {
   return list;
 }
 
+let customContactProviders: ContactEnrichmentProvider[] | undefined;
+export const setContactProviders = (providers: ContactEnrichmentProvider[] | undefined): void => {
+  customContactProviders = providers;
+};
+
+/** Every configured source of contact data, in registry order. The per-organisation waterfall decides which are used and in what order. */
+export function getContactProviders(): ContactEnrichmentProvider[] {
+  if (customContactProviders) return customContactProviders;
+  const list: ContactEnrichmentProvider[] = [];
+  if (env().DATA_PROVIDER_URL) list.push(createHttpProvider());
+  if (env().DEMO_MODE) list.push(demoProviders);
+  return list;
+}
+
 export function getVerificationProvider(): ContactVerificationProvider {
   if (env().DEMO_MODE) return demoProviders;
   throw new AppError("PROVIDER_UNAVAILABLE", "No licensed contact verification provider is configured.");

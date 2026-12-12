@@ -57,6 +57,48 @@
       "when": 1796164678433,
       "tag": "0007_small_randall",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797058151413,
+      "tag": "0008_enterprise_audiences_intent",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797058715419,
+      "tag": "0009_mcp_service_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797074221697,
+      "tag": "0010_enrichment_waterfall",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797078461142,
+      "tag": "0011_workflow_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797079071442,
+      "tag": "0012_crm_hubspot",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797091483939,
+      "tag": "0013_enterprise_identity_retention",
+      "breakpoints": true
     }
   ]
 }

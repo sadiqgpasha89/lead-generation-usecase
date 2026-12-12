@@ -182,7 +182,7 @@ export async function listAudit(ctx: Ctx, q: z.infer<typeof auditQuery>) {
 }
 
 /* ── saved views ── */
-export const savedViewInput = z.object({ page: z.enum(["accounts", "signals", "leads", "contacts"]), name: z.string().trim().min(2).max(60), query: z.string().max(500).regex(/^[\w=&%+.\-]*$/, "Invalid filter string") });
+export const savedViewInput = z.object({ page: z.enum(["accounts", "signals", "leads", "contacts", "search_companies", "search_people"]), name: z.string().trim().min(2).max(60), query: z.string().max(2000).regex(/^[\w=&%+.\-]*$/, "Invalid filter string") });
 
 export async function listViews(ctx: Ctx, page: string) {
   authorize(ctx, "data:read");
@@ -202,7 +202,8 @@ export async function runMaintenance(organizationId: string, now = new Date()): 
     const org = await readSettings(tx, organizationId);
     const expiredSignals = await expireSignals(tx, organizationId, now);
     const cutoff = new Date(now.getTime() - org.settings.replyRetentionDays * 86_400_000);
-    const purged = await tx.update(replies).set({ bodyText: null, classification: null })
+    // A legal hold suspends every deletion, including reply-content redaction.
+    const purged = org.settings.legalHold ? [] : await tx.update(replies).set({ bodyText: null, classification: null })
       .where(and(eq(replies.organizationId, organizationId), lt(replies.receivedAt, cutoff), sql`${replies.bodyText} is not null`)).returning({ id: replies.id });
     return { expiredSignals, purgedReplies: purged.length };
   });

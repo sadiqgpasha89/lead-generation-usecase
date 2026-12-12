@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, lte, type SQL } from "drizzle-orm";
+import { dispatchEvent, drainRuns } from "@/modules/workflows/service";
 import { z } from "zod";
 import { accounts, auditLogs, serviceOfferings, signalEvidence, signals, signalStatusEnum, users } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
@@ -109,5 +110,25 @@ export async function reviewSignal(ctx: Ctx, id: string, input: z.infer<typeof r
     await tx.update(signals).set({ status: input.decision, reviewedBy: ctx.userId, reviewedAt: new Date(), reviewReason: input.reason }).where(eq(signals.id, id));
     await scoreAccount(tx, org, signal.accountId);
     await audit(tx, ctx, { action: `signal.${input.decision}`, objectType: "signal", objectId: id, reason: input.reason });
+    if (input.decision === "accepted") {
+      await dispatchEvent(tx, org, { trigger: "signal_accepted", accountId: signal.accountId, refId: id, summary: signal.title, signalType: signal.signalType, confidence: signal.confidence });
+    }
+  });
+  await drainRuns(ctx.organizationId); // after commit; failures are recorded on the run and never undo the review
+}
+
+/** Signals for one account with their source evidence, newest first. Bounded. */
+export async function listAccountSignals(ctx: Ctx, accountId: string, limit = 25) {
+  authorize(ctx, "data:read");
+  return withTenant(ctx.organizationId, async (tx) => {
+    const org = ctx.organizationId;
+    const [account] = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.organizationId, org), eq(accounts.id, accountId)));
+    if (!account) throw notFound("Account");
+    const rows = await tx.select().from(signals).where(and(eq(signals.organizationId, org), eq(signals.accountId, accountId))).orderBy(desc(signals.detectedAt)).limit(Math.min(limit, 50));
+    const evidence = rows.length ? await tx.select().from(signalEvidence).where(and(eq(signalEvidence.organizationId, org), inArray(signalEvidence.signalId, rows.map((r) => r.id)))) : [];
+    return rows.map((s) => ({
+      id: s.id, type: s.signalType, title: s.title, summary: s.neutralSummary, status: s.status, eventDate: s.eventDate, detectedAt: s.detectedAt, expiresAt: s.expiresAt, confidence: s.confidence,
+      evidence: evidence.filter((e) => e.signalId === s.id).map((e) => ({ sourceType: e.sourceType, sourceName: e.sourceName, sourceUrl: e.sourceUrl, publishedAt: e.publishedAt, retrievedAt: e.retrievedAt, confidence: e.confidence })),
+    }));
   });
 }
