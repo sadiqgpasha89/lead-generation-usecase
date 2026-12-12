@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { api } from "./client";
 
-export function LoginForm({ demoAccounts }: { demoAccounts: [string, string][] }) {
-  const [error, setError] = useState("");
+export function LoginForm({ demoAccounts, notice }: { demoAccounts: [string, string][]; notice?: string }) {
+  const [error, setError] = useState(notice ?? "");
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -18,7 +18,19 @@ export function LoginForm({ demoAccounts }: { demoAccounts: [string, string][] }
       const message = (err as { message?: string }).message;
       // A rejected origin is a wrong address in the browser, not a wrong password.
       if (message?.toLowerCase().includes("invalid origin")) setError(`Sign-in is not allowed from ${window.location.origin}. Open the app at the address set in APP_URL (locally: http://localhost:3000).`);
-      else setError(message?.includes("Too many") ? message : "Email or password is incorrect.");
+      else setError(message?.includes("Too many") || message?.includes("single sign-on") ? message : "Email or password is incorrect.");
+      setBusy(false);
+    }
+  }
+  async function sso() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<{ redirectUrl?: string }>("/api/sso/start", { email });
+      if (!result.redirectUrl) throw new Error("missing");
+      window.location.assign(result.redirectUrl);
+    } catch {
+      setError("Single sign-on is not available for that email address. Enter your work email first.");
       setBusy(false);
     }
   }
@@ -28,6 +40,7 @@ export function LoginForm({ demoAccounts }: { demoAccounts: [string, string][] }
       <label className="block text-sm font-medium">Password<input className="input mt-1" type="password" name="password" required autoComplete="current-password" /></label>
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+      <button type="button" className="btn w-full" disabled={busy || !email} onClick={sso}>Sign in with single sign-on</button>
       <p className="text-right text-xs"><a className="link" href="/forgot-password">Forgot password?</a></p>
       {demoAccounts.length > 0 && (
         <div className="border-t border-slate-200 pt-3">

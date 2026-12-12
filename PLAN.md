@@ -6,7 +6,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 
 | Brief module | Existing | Status after M1/M2 | Remaining work |
 |---|---|---|---|
-| Tenancy, RBAC, audit, RLS | 8 roles, RLS on all tenant tables, append-only audit | Reused; `audience:write`, `intent:write` added | SSO/SAML, SCIM, MFA, ABAC/field-level policy |
+| Tenancy, RBAC, audit, RLS | 8 roles, RLS on all tenant tables, append-only audit | Reused; `audience:write`, `intent:write` added | SAML, SCIM groups, MFA, ABAC/field-level policy |
 | ICP Studio + explainable score | ICP versions, 8-dimension `score-v2` | Reused | Lookalikes, historical backtest of weights |
 | Company / People search | Accounts and contacts with filters, saved views, cursor paging | **Done (M4)** | **M4 done**: export of results, facets, fuzzy ranking |
 | Buying groups | 7-role buying committee with coverage | Reused | Role-fit evidence, next-stakeholder suggestion |
@@ -20,7 +20,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 | AI assistant & agents | 5 bounded agents, RAG over knowledge base | Partial | Context-hub assistant with citations over accounts/signals/intent |
 | MCP server | None | **M3 done (read-only)** | OAuth for per-user login, contact tools, staged write tools |
 | Connector framework | CRM/email/LLM adapters | Partial | OAuth + field mapping, sync cursors, Salesforce/HubSpot |
-| Enterprise admin | Policies, audit, users | Partial | SSO, data residency, retention automation |
+| Enterprise admin | Policies, audit, users | Partial | Data residency, SAML, retention for accounts/contacts |
 
 ## Milestones
 
@@ -33,7 +33,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M6 Workflow automation on signal/intent triggers: versions, dry run, rollback, pause, rate limits, dead-letter and retry, internal actions only (see `docs/workflows.md`); more triggers and external actions deferred
 - [x] M7a HubSpot company connector (preview-then-apply sync, owned-property policy, lifecycle protection, signed webhook, MCP `get_crm_context`; see `docs/hubspot.md`). Not yet run against a live portal.
 - [ ] M7b Context Hub conversational assistant
-- [ ] M8 SSO/SCIM, retention automation
+- [x] M8 OIDC single sign-on with DNS-verified domains and enforcement, SCIM 2.0 user provisioning, retention policies with preview, legal hold and audited runs (see `docs/identity.md`, `docs/retention.md`). Not verified against a live identity provider; SAML, groups, MFA and data residency deferred
 
 ## Production data policy
 

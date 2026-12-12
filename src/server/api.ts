@@ -29,6 +29,9 @@ import * as crm from "@/modules/crm/service";
 import * as enrichment from "@/modules/enrichment/service";
 import * as intent from "@/modules/intent/service";
 import * as quality from "@/modules/quality/service";
+import * as sso from "@/modules/identity/sso";
+import * as scim from "@/modules/identity/scim";
+import * as retention from "@/modules/retention/service";
 import * as workflowRules from "@/modules/workflows/service";
 import * as inbound from "@/modules/inbound/service";
 import * as inbox from "@/modules/inbox/service";
@@ -268,6 +271,25 @@ body("workflows/:id/versions", workflowRules.versionInput, (ctx, d, [id]) => wor
 body("workflows/:id/activate", workflowRules.activateInput, (ctx, d, [id]) => workflowRules.activateWorkflow(ctx, id!, d));
 body("workflows/:id/pause", empty, (ctx, _d, [id]) => workflowRules.pauseWorkflow(ctx, id!));
 body("workflows/:id/dry-run", workflowRules.dryRunInput, (ctx, d, [id]) => workflowRules.dryRun(ctx, id!, d));
+
+/* identity: SSO and SCIM */
+get("identity/sso", (ctx) => sso.getSso(ctx));
+body("identity/sso", sso.ssoInput, async (ctx, d) => (await sso.saveSso(ctx, d), done));
+body("identity/sso/test", empty, (ctx) => sso.testSso(ctx));
+body("identity/sso/activate", empty, async (ctx) => (await sso.setSsoStatus(ctx, "active"), done));
+body("identity/sso/disable", empty, async (ctx) => (await sso.setSsoStatus(ctx, "disabled"), done));
+body("identity/sso/domains", sso.domainInput, (ctx, d) => sso.addDomain(ctx, d), 201);
+body("identity/sso/domains/:id/verify", empty, (ctx, _d, [id]) => sso.verifyDomain(ctx, id!));
+body("identity/sso/domains/:id/remove", empty, async (ctx, _d, [id]) => (await sso.removeDomain(ctx, id!), done));
+get("identity/scim/tokens", (ctx) => scim.listScimTokens(ctx));
+body("identity/scim/tokens", scim.scimTokenInput, (ctx, d) => scim.createScimToken(ctx, d), 201);
+body("identity/scim/tokens/:id/revoke", empty, async (ctx, _d, [id]) => (await scim.revokeScimToken(ctx, id!), done));
+
+/* data retention */
+get("retention", (ctx) => retention.getRetention(ctx));
+body("retention/policy", retention.policyInput, async (ctx, d) => (await retention.setPolicy(ctx, d), done));
+body("retention/legal-hold", retention.holdInput, async (ctx, d) => (await retention.setLegalHold(ctx, d), done));
+body("retention/run", retention.runInput, (ctx, d) => retention.runRetention(ctx.organizationId, ctx, d));
 
 /* advanced search */
 body("search/companies", search.companySearchInput, (ctx, d) => search.searchCompanies(ctx, d));

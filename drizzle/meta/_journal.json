@@ -92,6 +92,13 @@
       "when": 1797079071442,
       "tag": "0012_crm_hubspot",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797091483939,
+      "tag": "0013_enterprise_identity_retention",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { errorResponse, json, newRequestId } from "@/lib/http";
 import { allOrganizationIds, runMaintenance } from "@/modules/admin/service";
+import { cleanTechnicalData, runRetention } from "@/modules/retention/service";
 import { processCampaign } from "@/modules/outreach/service";
 import { drainRuns } from "@/modules/workflows/service";
 
@@ -25,9 +26,11 @@ export async function GET(request: Request) {
       let sent = 0;
       for (const c of active) sent += (await processCampaign(org, c.id)).sent;
       const workflows = await drainRuns(org);
-      summary.push({ ...result, sent, workflowRunsProcessed: workflows.processed });
+      const retention = await runRetention(org, null, { dryRun: false });
+      summary.push({ ...result, sent, workflowRunsProcessed: workflows.processed, retention: retention.status, retentionDeleted: retention.results.reduce((n, r) => n + r.deleted, 0) });
     }
-    return json({ data: summary, meta: { requestId } }, 200, requestId);
+    const technical = await cleanTechnicalData();
+    return json({ data: summary, meta: { requestId, technical } }, 200, requestId);
   } catch (error) {
     return errorResponse(error, requestId);
   }

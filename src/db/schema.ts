@@ -64,6 +64,8 @@ export type OrgSettings = {
   senderVerified: boolean;
   postalFooter: string;
   replyRetentionDays: number;
+  /** While set, scheduled and manual retention purges are blocked. */
+  legalHold?: { reason: string; since: string };
   /** Demo only: how many real seconds one sequence "day" lasts. Ignored outside demo workspaces. */
   secondsPerSequenceDay?: number;
 };
@@ -79,7 +81,9 @@ export const users = pgTable("users", {
 export const memberships = pgTable("organization_memberships", {
   id: id(), organizationId: orgId(), userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   role: roleEnum("role").notNull(), status: text("status").notNull().default("active"), createdAt: createdAt(),
-}, (t) => [uniqueIndex("uq_membership").on(t.organizationId, t.userId), index("idx_memberships_user").on(t.userId, t.status)]);
+  /** How the membership came to exist: invite (null), sso or scim. SCIM may only manage memberships it created. */
+  provisionedVia: text("provisioned_via"), externalId: text("external_id"),
+}, (t) => [uniqueIndex("uq_membership").on(t.organizationId, t.userId), uniqueIndex("uq_membership_external").on(t.organizationId, t.externalId).where(sql`external_id is not null`), index("idx_memberships_user").on(t.userId, t.status)]);
 export const invitations = pgTable("invitations", {
   id: id(), organizationId: orgId(), email: text("email").notNull(), role: roleEnum("role").notNull(), tokenHash: text("token_hash").notNull().unique(),
   expiresAt: ts("expires_at").notNull(), acceptedAt: ts("accepted_at"), revokedAt: ts("revoked_at"), createdBy: userRef("created_by"), createdAt: createdAt(),
@@ -765,3 +769,31 @@ export const crmObjectMappings = pgTable("crm_object_mappings", {
   id: id(), organizationId: orgId(), provider: text("provider").notNull(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
   externalId: text("external_id").notNull(), lastSyncedAt: ts("last_synced_at"), lastDirection: text("last_direction"), syncedHash: text("synced_hash"), createdAt: createdAt(),
 }, (t) => [uniqueIndex("uq_crm_mapping_account").on(t.organizationId, t.provider, t.accountId), uniqueIndex("uq_crm_mapping_external").on(t.organizationId, t.provider, t.externalId)]);
+
+/* ───── Enterprise identity and retention (enterprise GTM brief, milestone M8) ───── */
+/** OpenID Connect single sign-on, one per organisation. The client secret is stored encrypted and never returned. */
+export const ssoConnections = pgTable("sso_connections", {
+  id: id(), organizationId: orgId().unique(), issuer: text("issuer").notNull(), clientId: text("client_id").notNull(), clientSecretEnc: text("client_secret_enc").notNull(),
+  defaultRole: roleEnum("default_role").notNull().default("analyst"), jitProvisioning: boolean("jit_provisioning").notNull().default(false),
+  enforced: boolean("enforced").notNull().default(false), status: text("status").notNull().default("draft"),
+  lastTestedAt: ts("last_tested_at"), lastLoginAt: ts("last_login_at"), updatedBy: userRef("updated_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+});
+/** An email domain an organisation claims. Only verified claims (DNS TXT) route sign-ins, and a verified domain belongs to one organisation. */
+export const ssoDomains = pgTable("sso_domains", {
+  id: id(), organizationId: orgId(), domain: text("domain").notNull(), verificationToken: text("verification_token").notNull(), verifiedAt: ts("verified_at"), createdAt: createdAt(),
+}, (t) => [uniqueIndex("uq_sso_domain_org").on(t.organizationId, t.domain), uniqueIndex("uq_sso_domain_verified").on(t.domain).where(sql`verified_at is not null`)]);
+/** Bearer tokens an identity provider uses for SCIM provisioning. Only a hash is stored. */
+export const scimTokens = pgTable("scim_tokens", {
+  id: id(), organizationId: orgId(), name: text("name").notNull(), tokenPrefix: text("token_prefix").notNull(), tokenHash: text("token_hash").notNull().unique(),
+  defaultRole: roleEnum("default_role").notNull().default("analyst"), createdBy: userRef("created_by"), createdAt: createdAt(),
+  expiresAt: ts("expires_at").notNull(), lastUsedAt: ts("last_used_at"), revokedAt: ts("revoked_at"),
+}, (t) => [index("idx_scim_tokens_org").on(t.organizationId)]);
+export const retentionPolicies = pgTable("retention_policies", {
+  organizationId: orgId(), dataClass: text("data_class").notNull(), days: integer("days").notNull(), enabled: boolean("enabled").notNull().default(false),
+  updatedBy: userRef("updated_by"), updatedAt: updatedAt(),
+}, (t) => [primaryKey({ columns: [t.organizationId, t.dataClass] })]);
+export const retentionRuns = pgTable("retention_runs", {
+  id: id(), organizationId: orgId(), trigger: text("trigger").notNull(), dryRun: boolean("dry_run").notNull(), status: text("status").notNull(),
+  results: jsonb("results").$type<{ dataClass: string; days: number; matched: number; deleted: number }[]>().notNull(),
+  requestedBy: userRef("requested_by"), startedAt: ts("started_at").notNull().defaultNow(),
+}, (t) => [index("idx_retention_runs_org").on(t.organizationId, t.startedAt)]);
