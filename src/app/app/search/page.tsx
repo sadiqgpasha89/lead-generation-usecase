@@ -2,12 +2,12 @@ import Link from "next/link";
 import { country } from "@/components/domain";
 import { FilterBuilder } from "@/components/filter-builder";
 import { SavedViews } from "@/components/saved-views";
-import { Badge, Card, Freshness, PageHeader, percent, Score, Status, Table } from "@/components/ui";
+import { Badge, Card, Freshness, human, PageHeader, percent, Score, Status, Table } from "@/components/ui";
 import { flatParams, load, pageSession, type SearchParams } from "@/lib/page";
 import { listAudiences } from "@/modules/audiences/service";
 import { listTopics } from "@/modules/intent/service";
-import { decodeFilter, fieldCatalogue } from "@/modules/search/filter";
-import { searchCompanies, searchPeople } from "@/modules/search/service";
+import { decodeFilter, encodeFilter, fieldCatalogue } from "@/modules/search/filter";
+import { companyFacets, peopleFacets, searchCompanies, searchPeople } from "@/modules/search/service";
 import { can } from "@/modules/governance/permissions";
 
 export const metadata = { title: "Advanced search" };
@@ -22,6 +22,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
   const page = Math.max(1, Number(p.page) || 1);
   const result = scope === "companies" ? await load(searchCompanies(ctx, { filter, cursor: p.cursor, limit: 25 })) : null;
   const people = scope === "people" ? await load(searchPeople(ctx, { filter, page, limit: 25 })) : null;
+  const facets = await load(scope === "people" ? peopleFacets(ctx, filter) : companyFacets(ctx, filter));
+  const narrow = (field: string, value: string) => encodeFilter({ op: "and", children: [...(filter ? [filter] : []), { field, op: "eq", value }] });
+  const canExport = can(ctx.role, "export:create");
+  const canExportPeople = canExport && can(ctx.role, "contact:read_pii");
   const keep = { scope, ...(p.f ? { f: p.f } : {}) };
   const total = result?.total ?? people?.total;
   return (
@@ -33,7 +37,29 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
       </nav>
       <FilterBuilder key={`${scope}:${p.f ?? ""}`} scope={scope} fields={fields} topics={topics.map((t) => [t.id, t.name])} audiences={audiences.map((a) => [a.id, a.name])} initial={filter} />
       <SavedViews ctx={ctx} page={scope === "people" ? "search_people" : "search_companies"} path="/app/search" params={keep} />
-      <Card title={total !== null && total !== undefined ? `${total} match${total === 1 ? "" : "es"}` : undefined}>
+      {facets.some((f) => f.values.length > 0) && (
+        <Card title="Narrow by">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {facets.filter((f) => f.values.length > 0).map((f) => (
+              <div key={f.key}>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">{f.label}</h3>
+                <ul className="mt-1 space-y-0.5 text-sm">
+                  {f.values.map((v) => <li key={v.value}><Link className="link" href={`/app/search?${new URLSearchParams({ scope, f: narrow(f.key, v.value) })}`}>{human(v.value)}</Link> <span className="text-slate-600">({v.count})</span></li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+      <Card title={total !== null && total !== undefined ? `${total} match${total === 1 ? "" : "es"}` : undefined} actions={scope === "companies" && canExport ? (
+        <a className="btn btn-sm" href={`/api/v1/search/companies/export${p.f ? `?f=${p.f}` : ""}`}>Export CSV (up to 5,000)</a>
+      ) : scope === "people" && canExportPeople ? (
+        <form method="get" action="/api/v1/search/people/export" className="flex items-end gap-2">
+          {p.f && <input type="hidden" name="f" value={p.f} />}
+          <label className="text-xs font-medium">Reason for exporting personal data<input className="input mt-0.5" name="reason" required minLength={3} maxLength={300} /></label>
+          <button className="btn btn-sm">Export CSV</button>
+        </form>
+      ) : undefined}>
         {result && (
           <>
             <Table caption="Company results" empty="No companies match these conditions." head={["Company", "Industry", "Country", "Employees", "Score", "Signals", "Status"]} rows={result.rows.map((a) => [

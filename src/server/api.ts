@@ -23,7 +23,7 @@ import { addGlobalSuppression, addManualSuppression, listGlobalSuppressions } fr
 import * as icp from "@/modules/icp/service";
 import * as audiences from "@/modules/audiences/service";
 import * as search from "@/modules/search/service";
-import { fieldCatalogue } from "@/modules/search/filter";
+import { decodeFilter, fieldCatalogue } from "@/modules/search/filter";
 import * as mcpKeys from "@/modules/mcp/keys";
 import * as crm from "@/modules/crm/service";
 import * as enrichment from "@/modules/enrichment/service";
@@ -305,6 +305,10 @@ body("retention/run", retention.runInput, (ctx, d) => retention.runRetention(ctx
 /* advanced search */
 body("search/companies", search.companySearchInput, (ctx, d) => search.searchCompanies(ctx, d));
 body("search/people", search.peopleSearchInput, (ctx, d) => search.searchPeople(ctx, d));
+get("search/companies/export", async (ctx, { query }) => csv("companies.csv", await search.exportCompanies(ctx, decodeFilter(query.f))));
+get("search/people/export", async (ctx, { query }) => csv("people.csv", await search.exportPeople(ctx, search.peopleExportInput.parse({ filter: decodeFilter(query.f), reason: query.reason }))));
+get("search/companies/facets", async (ctx, { query }) => ({ facets: await search.companyFacets(ctx, decodeFilter(query.f)) }));
+get("search/people/facets", async (ctx, { query }) => ({ facets: await search.peopleFacets(ctx, decodeFilter(query.f)) }));
 get("search/fields", async (ctx, { query }) => { authorize(ctx, "data:read"); return fieldCatalogue(query.scope === "contacts" ? "contacts" : "accounts"); });
 
 /* MCP service accounts (administrators only) */
