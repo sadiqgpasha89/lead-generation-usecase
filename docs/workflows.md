@@ -41,3 +41,9 @@ Shared conditions (fit score, country, industry) apply to every trigger. The fix
 - Approving resumes the run. The workflow must still be active, and the account must still not be in a protected state, or the action is skipped/cancelled.
 - The change is audited (`workflow.approval_requested`, `workflow.action_approved|rejected`, `workflow.account_status_changed`). It deliberately does not raise `account_status_changed`, so workflows cannot trigger each other.
 - Still not offered: any action that sends to people, calls an outside URL or writes to the CRM.
+
+### Send to HubSpot (M16)
+`sync_to_crm` uses the same approval gate. After approval it runs the normal HubSpot sync for that one account: it creates the company only if no company matches by domain, otherwise writes only the KAN-owned properties (`kan_fit_score`, `kan_top_signal`); competitor, excluded and archived accounts are never sent, and no people or email addresses are sent. Audit entries (`crm.company_created` / `crm.company_updated`) carry the workflow run id.
+- If HubSpot is not connected or errors, the run fails and can be retried from the workflow page (the approval stays valid until it expires).
+- Saving or activating a version with this action also requires `crm:sync` (and `change_status` requires `account:write`), so wrapping an action in a workflow cannot add authority. With the built-in roles every role that can manage workflows already holds both.
+- Tested only against an in-memory HubSpot stand-in, not a real portal.
