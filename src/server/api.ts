@@ -28,6 +28,7 @@ import * as mcpKeys from "@/modules/mcp/keys";
 import * as enrichment from "@/modules/enrichment/service";
 import * as intent from "@/modules/intent/service";
 import * as quality from "@/modules/quality/service";
+import * as workflowRules from "@/modules/workflows/service";
 import * as inbound from "@/modules/inbound/service";
 import * as inbox from "@/modules/inbox/service";
 import * as intelligence from "@/modules/intelligence/service";
@@ -243,6 +244,20 @@ body("enrichment/waterfall", enrichment.waterfallInput, (ctx, d) => enrichment.s
 get("enrichment/attempts", (ctx, { query }) => enrichment.listAttempts(ctx, enrichment.attemptsQuery.parse(query)));
 body("accounts/:id/enrich", empty, (ctx, _d, [id]) => jobs.requestEnrichment(ctx, id!), 202);
 get("data-quality", (ctx) => quality.getDataQuality(ctx));
+
+/* workflow automation */
+get("workflows", (ctx) => workflowRules.listWorkflows(ctx));
+body("workflows", workflowRules.workflowInput, (ctx, d) => workflowRules.createWorkflow(ctx, d), 201);
+get("workflows/runs", (ctx, { query }) => workflowRules.listRuns(ctx, workflowRules.runsQuery.parse(query)));
+body("workflows/runs/:id/retry", empty, (ctx, _d, [id]) => workflowRules.retryRun(ctx, id!));
+body("workflows/process", empty, (ctx) => workflowRules.processQueue(ctx));
+get("workflows/tasks", (ctx, { query }) => workflowRules.listTasks(ctx, workflowRules.tasksQuery.parse(query)));
+body("workflows/tasks/:id/complete", empty, async (ctx, _d, [id]) => (await workflowRules.completeTask(ctx, id!), done));
+get("workflows/:id", (ctx, { params }) => workflowRules.getWorkflow(ctx, params[0]!));
+body("workflows/:id/versions", workflowRules.versionInput, (ctx, d, [id]) => workflowRules.saveVersion(ctx, id!, d), 201);
+body("workflows/:id/activate", workflowRules.activateInput, (ctx, d, [id]) => workflowRules.activateWorkflow(ctx, id!, d));
+body("workflows/:id/pause", empty, (ctx, _d, [id]) => workflowRules.pauseWorkflow(ctx, id!));
+body("workflows/:id/dry-run", workflowRules.dryRunInput, (ctx, d, [id]) => workflowRules.dryRun(ctx, id!, d));
 
 /* advanced search */
 body("search/companies", search.companySearchInput, (ctx, d) => search.searchCompanies(ctx, d));

@@ -118,6 +118,23 @@ export async function addMembers(ctx: Ctx, id: string, accountIds: string[]) {
   });
 }
 
+/** System-level add used by workflow actions; the caller has already authorised the workflow. Never touches dynamic audiences. */
+export async function addAccountsFromWorkflow(organizationId: string, audienceId: string, accountIds: string[], via: string): Promise<{ added: number; memberCount: number }> {
+  return withTenant(organizationId, async (tx) => {
+    const audience = await mustGet(tx, organizationId, audienceId);
+    if (audience.kind !== "static" || audience.archivedAt) throw invalid("Only an active static audience can receive accounts from a workflow.");
+    const live = await liveAccountIds(tx, organizationId, [...new Set(accountIds)]);
+    const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(audienceListMembers).where(and(eq(audienceListMembers.audienceId, audienceId), inArray(audienceListMembers.accountId, live)));
+    const fresh = live.length - n;
+    if (audience.memberCount + fresh > MAX_AUDIENCE_MEMBERS) throw invalid(`An audience can hold at most ${MAX_AUDIENCE_MEMBERS} accounts.`);
+    if (fresh > 0) {
+      await tx.insert(audienceListMembers).values(live.map((accountId) => ({ organizationId, audienceId, accountId, addedVia: via }))).onConflictDoNothing();
+      return { added: fresh, memberCount: await recount(tx, audienceId, { version: audience.version + 1 }) };
+    }
+    return { added: 0, memberCount: audience.memberCount };
+  });
+}
+
 export async function removeMember(ctx: Ctx, id: string, accountId: string) {
   authorize(ctx, "audience:write");
   return withTenant(ctx.organizationId, async (tx) => {

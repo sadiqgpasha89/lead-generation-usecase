@@ -10,7 +10,7 @@ export const PERMISSIONS = [
   "content:write", "content:approve", "agent:run", "agent:read",
   "reply:review", "sales:write", "suppression:write",
   "outbound:pause", "outbound:resume", "privacy:erase",
-  "audience:write", "intent:write", "integration:manage", "settings:manage", "user:manage", "audit:read",
+  "audience:write", "intent:write", "workflow:manage", "integration:manage", "settings:manage", "user:manage", "audit:read",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -24,7 +24,7 @@ const SALES_REP: Permission[] = [...READ, "contact:read_pii", "sales:write", "re
 const MATRIX: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
   admin: PERMISSIONS,
-  marketing_manager: [...MARKETER, "icp:write", "catalogue:write", "knowledge:approve", "campaign:approve", "campaign:activate", "content:approve", "export:create", "outbound:pause"],
+  marketing_manager: [...MARKETER, "icp:write", "catalogue:write", "knowledge:approve", "campaign:approve", "campaign:activate", "content:approve", "export:create", "outbound:pause", "workflow:manage"],
   marketer: MARKETER,
   sales_manager: [...SALES_REP, "account:write", "contact:write", "export:create", "campaign:pause", "agent:read", "audience:write"],
   sales_rep: SALES_REP,

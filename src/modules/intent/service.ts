@@ -7,6 +7,7 @@ import { conflict, notFound } from "@/lib/errors";
 import { normalizeDomain } from "@/modules/accounts/normalize";
 import { audit } from "@/modules/audit/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
+import { dispatchEvent, drainRuns } from "@/modules/workflows/service";
 
 /**
  * Intent here is only ever *recorded* from a named source (licensed provider, the customer's own first-party
@@ -58,7 +59,7 @@ export const observationsInput = z.object({ topicId: z.uuid(), observations: z.a
 export async function recordObservations(ctx: Ctx, input: z.infer<typeof observationsInput>) {
   authorize(ctx, "intent:write");
   const now = new Date();
-  return withTenant(ctx.organizationId, async (tx) => {
+  const report = await withTenant(ctx.organizationId, async (tx) => {
     const org = ctx.organizationId;
     const [topic] = await tx.select({ id: intentTopics.id }).from(intentTopics).where(and(eq(intentTopics.organizationId, org), eq(intentTopics.id, input.topicId)));
     if (!topic) throw notFound("Topic");
@@ -78,11 +79,23 @@ export async function recordObservations(ctx: Ctx, input: z.infer<typeof observa
         organizationId: org, topicId: input.topicId, accountId, score: o.score, sourceType: o.sourceType, sourceName: o.sourceName,
         sourceUrl: o.sourceUrl, observedAt: o.observedAt, dedupeKey, recordedBy: ctx.userId,
       }).onConflictDoNothing().returning({ id: intentObservations.id });
-      if (row) report.recorded++; else report.duplicates++;
+      if (row) {
+        report.recorded++;
+        // Only the newest observation can change the trend; late back-fills must not fire rules.
+        const recent = await tx.select({ id: intentObservations.id, score: intentObservations.score }).from(intentObservations)
+          .where(and(eq(intentObservations.organizationId, org), eq(intentObservations.topicId, input.topicId), eq(intentObservations.accountId, accountId)))
+          .orderBy(desc(intentObservations.observedAt), desc(intentObservations.ingestedAt)).limit(2);
+        if (recent[0]?.id === row.id) {
+          const trend = computeTrend(o.score, recent[1]?.score ?? null);
+          if (trend === "new" || trend === "rising") await dispatchEvent(tx, org, { trigger: "intent_trend", accountId, refId: row.id, summary: `Intent ${trend} on topic`, topicId: input.topicId, score: o.score, trend });
+        }
+      } else report.duplicates++;
     }
     await audit(tx, ctx, { action: "intent.observations_recorded", objectType: "intent_topic", objectId: input.topicId, details: { recorded: report.recorded, duplicates: report.duplicates, unresolved: report.unresolved.length } });
     return report;
   });
+  await drainRuns(ctx.organizationId);
+  return report;
 }
 
 export const topicAccountsQuery = z.object({

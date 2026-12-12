@@ -78,6 +78,13 @@
       "when": 1797074221697,
       "tag": "0010_enrichment_waterfall",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797078461142,
+      "tag": "0011_workflow_automation",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, lte, type SQL } from "drizzle-orm";
+import { dispatchEvent, drainRuns } from "@/modules/workflows/service";
 import { z } from "zod";
 import { accounts, auditLogs, serviceOfferings, signalEvidence, signals, signalStatusEnum, users } from "@/db/schema";
 import { withTenant, type Tx } from "@/db/tenant";
@@ -109,7 +110,11 @@ export async function reviewSignal(ctx: Ctx, id: string, input: z.infer<typeof r
     await tx.update(signals).set({ status: input.decision, reviewedBy: ctx.userId, reviewedAt: new Date(), reviewReason: input.reason }).where(eq(signals.id, id));
     await scoreAccount(tx, org, signal.accountId);
     await audit(tx, ctx, { action: `signal.${input.decision}`, objectType: "signal", objectId: id, reason: input.reason });
+    if (input.decision === "accepted") {
+      await dispatchEvent(tx, org, { trigger: "signal_accepted", accountId: signal.accountId, refId: id, summary: signal.title, signalType: signal.signalType, confidence: signal.confidence });
+    }
   });
+  await drainRuns(ctx.organizationId); // after commit; failures are recorded on the run and never undo the review
 }
 
 /** Signals for one account with their source evidence, newest first. Bounded. */

@@ -702,3 +702,53 @@ export const enrichmentAttempts = pgTable("enrichment_attempts", {
   uniqueIndex("uq_enrichment_attempt").on(t.organizationId, t.accountId, t.runKey, t.providerId, t.stage),
   index("idx_enrichment_attempts_org").on(t.organizationId, t.startedAt),
 ]);
+
+/* ───── workflow automation (enterprise GTM brief, milestone M6) ───── */
+export type WorkflowTrigger = "signal_accepted" | "intent_trend";
+export type WorkflowConditions = {
+  minFitScore?: number; countries?: string[]; industries?: string[];
+  signalTypes?: string[]; minSignalConfidence?: number;
+  intentTopicIds?: string[]; minIntentScore?: number; trends?: ("new" | "rising")[];
+};
+export type WorkflowAction =
+  | { type: "create_task"; title: string; body?: string; assignTo: "account_owner" | "unassigned" | { userId: string } }
+  | { type: "add_to_audience"; audienceId: string }
+  | { type: "assign_owner"; userId: string }
+  | { type: "enrich_contacts" };
+export type WorkflowDefinition = { conditions: WorkflowConditions; actions: WorkflowAction[] };
+export type WorkflowEvent = { trigger: WorkflowTrigger; accountId: string; refId: string; summary: string; signalType?: string; confidence?: number; topicId?: string; score?: number; trend?: string };
+export type WorkflowActionResult = { index: number; type: string; status: "done" | "skipped" | "failed"; detail: string };
+
+export const workflows = pgTable("workflows", {
+  id: id(), organizationId: orgId(), name: text("name").notNull(), description: text("description"), trigger: text("trigger").$type<WorkflowTrigger>().notNull(),
+  status: text("status").notNull().default("draft"), latestVersion: integer("latest_version").notNull().default(1),
+  /** Version that runs while the workflow is active. Rolling back means activating an earlier version. */
+  activeVersion: integer("active_version"), maxRunsPerHour: integer("max_runs_per_hour").notNull().default(20),
+  createdBy: userRef("created_by"), createdAt: createdAt(), updatedAt: updatedAt(), activatedBy: userRef("activated_by"), activatedAt: ts("activated_at"),
+}, (t) => [uniqueIndex("uq_workflow_org_name").on(t.organizationId, t.name), index("idx_workflows_trigger").on(t.organizationId, t.trigger, t.status)]);
+
+export const workflowVersions = pgTable("workflow_versions", {
+  id: id(), organizationId: orgId(), workflowId: uuid("workflow_id").notNull().references(() => workflows.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(), definition: jsonb("definition").$type<WorkflowDefinition>().notNull(), note: text("note"),
+  createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [uniqueIndex("uq_workflow_version").on(t.workflowId, t.version)]);
+
+/** Matching events are queued here inside the originating transaction, then executed after it commits. The unique key makes event replay safe. */
+export const workflowRuns = pgTable("workflow_runs", {
+  id: id(), organizationId: orgId(), workflowId: uuid("workflow_id").notNull().references(() => workflows.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("pending"), dedupeKey: text("dedupe_key").notNull(), event: jsonb("event").$type<WorkflowEvent>().notNull(),
+  results: jsonb("results").$type<WorkflowActionResult[]>().notNull().default(sql.raw(`'[]'::jsonb`)), attempts: integer("attempts").notNull().default(0),
+  errorCode: text("error_code"), createdAt: createdAt(), finishedAt: ts("finished_at"),
+}, (t) => [
+  uniqueIndex("uq_workflow_run_event").on(t.organizationId, t.workflowId, t.dedupeKey),
+  index("idx_workflow_runs_status").on(t.organizationId, t.status, t.createdAt),
+  index("idx_workflow_runs_workflow").on(t.organizationId, t.workflowId, t.createdAt),
+]);
+
+export const workflowTasks = pgTable("workflow_tasks", {
+  id: id(), organizationId: orgId(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull().references(() => workflowRuns.id, { onDelete: "cascade" }), actionIndex: integer("action_index").notNull(),
+  title: text("title").notNull(), body: text("body"), assigneeUserId: userRef("assignee_user_id"), status: text("status").notNull().default("open"),
+  createdAt: createdAt(), completedAt: ts("completed_at"), completedBy: userRef("completed_by"),
+}, (t) => [uniqueIndex("uq_workflow_task_action").on(t.runId, t.actionIndex), index("idx_workflow_tasks_org").on(t.organizationId, t.status, t.createdAt)]);
