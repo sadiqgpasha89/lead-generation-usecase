@@ -7,12 +7,29 @@ export function LoginForm({ demoAccounts, notice }: { demoAccounts: [string, str
   const [error, setError] = useState(notice ?? "");
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
+  const [second, setSecond] = useState(false);
+  const [backup, setBackup] = useState(false);
+  async function verify(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const code = String(new FormData(e.currentTarget).get("code") ?? "").trim();
+      await api(backup ? "/api/auth/two-factor/verify-backup-code" : "/api/auth/two-factor/verify-totp", { code });
+      window.location.assign("/app/overview");
+    } catch (err) {
+      const m = (err as { message?: string }).message ?? "";
+      setError(m.toLowerCase().includes("too many") || m.toLowerCase().includes("locked") ? m : "That code is not valid. Try again.");
+      setBusy(false);
+    }
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await api("/api/auth/sign-in/email", { email, password: new FormData(e.currentTarget).get("password") });
+      const r = await api<{ twoFactorRedirect?: boolean }>("/api/auth/sign-in/email", { email, password: new FormData(e.currentTarget).get("password") });
+      if (r.twoFactorRedirect) { setSecond(true); setBusy(false); return; }
       window.location.assign("/app/overview");
     } catch (err) {
       const message = (err as { message?: string }).message;
@@ -34,6 +51,15 @@ export function LoginForm({ demoAccounts, notice }: { demoAccounts: [string, str
       setBusy(false);
     }
   }
+  if (second) return (
+    <form onSubmit={verify} className="space-y-3">
+      <p className="text-sm">{backup ? "Enter one of your backup codes." : "Enter the 6-digit code from your authenticator app."}</p>
+      <label className="block text-sm font-medium">{backup ? "Backup code" : "Code"}<input className="input mt-1" name="code" required autoFocus autoComplete="one-time-code" inputMode={backup ? "text" : "numeric"} /></label>
+      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+      <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Checking…" : "Verify"}</button>
+      <button type="button" className="btn w-full" onClick={() => { setBackup(!backup); setError(""); }}>{backup ? "Use authenticator code" : "Use a backup code"}</button>
+    </form>
+  );
   return (
     <form onSubmit={submit} method="post" className="space-y-3">
       <label className="block text-sm font-medium">Email<input className="input mt-1" type="email" name="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>

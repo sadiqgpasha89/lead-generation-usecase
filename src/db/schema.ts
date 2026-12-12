@@ -29,7 +29,14 @@ type Obj = Record<string, unknown>;
 export const authUser = pgTable("auth_user", {
   id: text("id").primaryKey(), name: text("name").notNull(), email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false), image: text("image"), createdAt: createdAt(), updatedAt: updatedAt(),
+  twoFactorEnabled: boolean("two_factor_enabled").default(false),
 });
+/** Better Auth two-factor plugin storage. The secret and backup codes are encrypted by the plugin with AUTH_SECRET. */
+export const authTwoFactor = pgTable("auth_two_factor", {
+  id: text("id").primaryKey(), secret: text("secret").notNull(), backupCodes: text("backup_codes").notNull(),
+  userId: text("user_id").notNull().references(() => authUser.id, { onDelete: "cascade" }),
+  verified: boolean("verified").default(true), failedVerificationCount: integer("failed_verification_count").default(0), lockedUntil: ts("locked_until"),
+}, (t) => [index("idx_auth_two_factor_user").on(t.userId), index("idx_auth_two_factor_secret").on(t.secret)]);
 export const authSession = pgTable("auth_session", {
   id: text("id").primaryKey(), expiresAt: ts("expires_at").notNull(), token: text("token").notNull().unique(),
   createdAt: createdAt(), updatedAt: updatedAt(), ipAddress: text("ip_address"), userAgent: text("user_agent"),
@@ -64,6 +71,8 @@ export type OrgSettings = {
   senderVerified: boolean;
   postalFooter: string;
   replyRetentionDays: number;
+  /** When true, members must have two-factor authentication enrolled before they can use the app. */
+  requireMfa?: boolean;
   /** Spend limits for contact enrichment and verification. Absent means the defaults in enrichment/budget.ts. */
   enrichment?: { perRunUsd: number; dailyUsd: number; autoReverify: boolean };
   /** While set, scheduled and manual retention purges are blocked. */

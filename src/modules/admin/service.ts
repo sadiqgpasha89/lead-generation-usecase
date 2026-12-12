@@ -6,6 +6,7 @@ import { withTenant } from "@/db/tenant";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { AppError, conflict, invalid, notFound } from "@/lib/errors";
+import { memberMfa } from "@/modules/auth/mfa";
 import { provisionUser, revokeSessions } from "@/modules/auth/accounts";
 import { audit } from "@/modules/audit/service";
 import { invalidateCampaign } from "@/modules/campaigns/invalidate";
@@ -18,12 +19,14 @@ import { expireSignals } from "@/modules/signals/service";
 /* ── members and invitations ── */
 export async function listMembers(ctx: Ctx) {
   authorize(ctx, "user:manage");
-  return withTenant(ctx.organizationId, async (tx) => ({
+  const listed = await withTenant(ctx.organizationId, async (tx) => ({
     members: await tx.select({ userId: users.id, name: users.displayName, email: users.email, role: memberships.role, status: memberships.status }).from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.organizationId, ctx.organizationId)).orderBy(asc(users.displayName)),
     invitations: await tx.select({ id: invitations.id, email: invitations.email, role: invitations.role, expiresAt: invitations.expiresAt }).from(invitations)
       .where(and(eq(invitations.organizationId, ctx.organizationId), isNull(invitations.acceptedAt), isNull(invitations.revokedAt))).orderBy(desc(invitations.createdAt)),
   }));
+  const mfa = await memberMfa(listed.members.map((m) => m.userId));
+  return { ...listed, members: listed.members.map((m) => ({ ...m, mfaEnrolled: mfa.get(m.userId) ?? false })) };
 }
 
 export const inviteInput = z.object({ email: z.email().max(200).toLowerCase(), role: z.enum(ROLES) });

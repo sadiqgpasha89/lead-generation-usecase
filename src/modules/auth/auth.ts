@@ -2,8 +2,9 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { twoFactor } from "better-auth/plugins";
 import { systemDb } from "@/db/client";
-import { authAccount, authSession, authUser, authVerification } from "@/db/schema";
+import { authAccount, authSession, authTwoFactor, authUser, authVerification } from "@/db/schema";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { assertPasswordSignInAllowed } from "@/modules/identity/enforcement";
@@ -15,7 +16,7 @@ function create() {
     secret: e.AUTH_SECRET,
     database: drizzleAdapter(systemDb(), {
       provider: "pg",
-      schema: { user: authUser, session: authSession, account: authAccount, verification: authVerification },
+      schema: { user: authUser, session: authSession, account: authAccount, verification: authVerification, twoFactor: authTwoFactor },
     }),
     // Accounts are created by administrators through invitations; there is no public sign-up.
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
@@ -34,7 +35,7 @@ function create() {
         }
       }),
     },
-    plugins: [nextCookies()],
+    plugins: [twoFactor({ issuer: "KAN Growth Engine" }), nextCookies()],
   });
 }
 

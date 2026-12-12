@@ -2,7 +2,7 @@ import { z } from "zod";
 import { verificationEnum, accountStatusEnum } from "@/db/schema";
 import { isUuid } from "@/db/tenant";
 import { normalizeCorrelationId, withCorrelation } from "@/lib/correlation";
-import { notFound } from "@/lib/errors";
+import { AppError, notFound } from "@/lib/errors";
 import { assertSameOrigin, errorResponse, json, readJson } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
 import * as accounts from "@/modules/accounts/service";
@@ -35,6 +35,7 @@ import * as quality from "@/modules/quality/service";
 import * as assistant from "@/modules/assistant/service";
 import * as sso from "@/modules/identity/sso";
 import * as scim from "@/modules/identity/scim";
+import * as mfa from "@/modules/auth/mfa";
 import * as retention from "@/modules/retention/service";
 import * as workflowRules from "@/modules/workflows/service";
 import * as inbound from "@/modules/inbound/service";
@@ -301,6 +302,8 @@ body("assistant/ask", assistant.askInput, (ctx, d) => assistant.ask(ctx, d));
 
 /* data retention */
 get("retention", (ctx) => retention.getRetention(ctx));
+body("mfa/policy", mfa.policyInput, async (ctx, d) => (await mfa.setMfaPolicy(ctx, d), done));
+body("users/:id/mfa-reset", mfa.resetInput, async (ctx, d, [id]) => (await mfa.resetMfa(ctx, id!, d), done));
 body("retention/policy", retention.policyInput, async (ctx, d) => (await retention.setPolicy(ctx, d), done));
 body("retention/legal-hold", retention.holdInput, async (ctx, d) => (await retention.setLegalHold(ctx, d), done));
 body("retention/run", retention.runInput, (ctx, d) => retention.runRetention(ctx.organizationId, ctx, d));
@@ -344,6 +347,7 @@ export async function handleApi(request: Request, segments: string[]): Promise<R
     try {
       if (request.method !== "GET") assertSameOrigin(request);
       const session = await resolveSession(request.headers, requestId);
+      if (session.mfa.blocked) throw new AppError("FORBIDDEN", "Your organization requires two-factor authentication. Turn it on under Settings, Security, then continue.");
       const found = match(request.method, segments);
       if (!found) throw notFound("Endpoint");
       await rateLimit(`api:${session.ctx.userId}:${request.method === "GET" ? "read" : "write"}`, request.method === "GET" ? 240 : 90, 60);
