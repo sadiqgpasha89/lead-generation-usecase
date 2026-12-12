@@ -52,3 +52,7 @@ retention, reconciles deliveries and dispatches overdue messages.
 ## Observability
 Structured JSON logs with redaction; every API error carries a request id; agent runs and audit log are queryable in
 the app. Alerting and tracing export are **not** configured.
+
+## Vercel preview deployment
+
+`vercel.json` runs `scripts/vercel-build.sh`. For **preview** builds it applies migrations and, when `DEMO_MODE=true`, seeds the labelled fictional demo workspace (idempotent) before `next build`. Production builds never migrate or seed: run `npm run db:migrate` deliberately. Preview needs `DATABASE_URL`, `AUTH_SECRET`, `SIGNING_SECRET`, `WEBHOOK_SECRET`, `CRON_SECRET`, `DEMO_PASSWORD` (12+ characters) and the mock-mode variables. Preview deployments sit behind Vercel Deployment Protection, so testers must be signed in to Vercel with access to the team.
