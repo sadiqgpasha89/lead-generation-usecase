@@ -127,6 +127,13 @@
       "when": 1797096431189,
       "tag": "0017_auth_events",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797097220300,
+      "tag": "0018_alert_webhooks",
+      "breakpoints": true
     }
   ]
 }

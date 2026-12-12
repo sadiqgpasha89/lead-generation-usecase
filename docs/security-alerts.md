@@ -1,0 +1,17 @@
+# Security alerts by webhook (M21)
+
+Settings → Security alerts (needs `integration:manage`). API under `/api/v1/security/alerts`.
+
+**Setup.** Add up to five webhooks: a name, a public https address (private, internal and credentialed addresses are refused; plain `localhost` is allowed outside production) and the rules to notify about. The signing secret (`whsec_…`) is shown once and stored encrypted. The address can hold a token, so the page shows only the host.
+
+**Rules.** Legal hold placed or released; two-factor reset or policy change; SSO or SCIM changes; sign-in or organization policy changes; roles, invitations and access changes; privacy request opened or erasure completed; five or more failed sign-ins for one member in an hour (one alert per member per hour).
+
+**Payload.** `{ event, at, organizationId, rule, auditId, actorUserId, objectType, objectId, outcome }` or, for failed sign-ins, `{ event, userId, failures, windowMinutes }`. Internal ids only: no names, addresses, reasons or other free text. Look the ids up in the app.
+
+**Signature.** Header `x-kan-signature: t=<unix seconds>,v1=<hex>` where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. `x-kan-delivery` is a stable id per delivery. Receivers should check the signature, reject timestamps more than a few minutes old and ignore delivery ids they have seen. Redirects are not followed; each request times out after 8 seconds.
+
+**Delivery guarantees.** At least once. One delivery per webhook and event (unique key), so re-checking never duplicates. Failures retry after about 1, 5, 30, 120 and 720 minutes (with jitter), then stop as "dead"; the page shows status, attempts and the last error. Only events after a webhook was created, or after it was last turned on, are considered; history is never replayed.
+
+**When checks run.** After any change made through the API (waits at most 3 seconds, never fails the request), from the daily maintenance run, and from "Check and send now". Events written by paths that do not go through the API, such as a sign-in, are picked up at the next of those, so failed sign-in alerts can be delayed by up to a day if nobody makes a change; use the button or a more frequent scheduler if you need faster.
+
+**Not built:** email or chat delivery (this needs a verified sender or an app integration decision), a per-event "acknowledge" workflow, payload customisation, and secret rotation (delete and re-add the webhook). Tested against an in-process receiver, not a real alerting service.

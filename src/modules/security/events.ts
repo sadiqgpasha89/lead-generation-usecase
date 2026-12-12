@@ -24,7 +24,7 @@ export type Category = keyof typeof CATEGORIES;
 
 const AUDIT_PREFIXES: Record<Exclude<Category, "signin">, string[]> = {
   access: ["user.", "sso.", "scim.", "mfa.", "auth.", "workflow.approval", "workflow.action_"],
-  policy: ["security.", "settings.", "crm.connected", "crm.disconnected", "integration.", "enrichment.budget", "kill_switch", "outbound."],
+  policy: ["security.", "alerts.", "settings.", "crm.connected", "crm.disconnected", "integration.", "enrichment.budget", "kill_switch", "outbound."],
   privacy: ["privacy.", "retention."],
 };
 const SIGNIN_LABEL: Record<string, string> = { sign_in_succeeded: "Signed in", sign_in_failed: "Failed sign-in", session_ended_idle: "Signed out after inactivity", session_ended_max_age: "Session reached its time limit" };

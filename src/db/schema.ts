@@ -831,3 +831,17 @@ export const authEvents = pgTable("auth_events", {
   id: id(), at: ts("at").notNull().defaultNow(), kind: text("kind").notNull(), authSubject: text("auth_subject"), emailHash: text("email_hash"),
   networkPrefix: text("network_prefix"), detail: text("detail"),
 }, (t) => [index("idx_auth_events_subject").on(t.authSubject, t.at), index("idx_auth_events_at").on(t.at)]);
+
+/* ───── security alert webhooks (M21) ───── */
+export const alertWebhooks = pgTable("alert_webhooks", {
+  id: id(), organizationId: orgId(), name: text("name").notNull(), url: text("url").notNull(), secretSealed: text("secret_sealed").notNull(),
+  rules: jsonb("rules").$type<string[]>().notNull(), enabled: boolean("enabled").notNull().default(true),
+  /** Events at or before this time are not considered; set when the webhook is created so old history is never replayed. */
+  cursorAt: ts("cursor_at").notNull().defaultNow(), createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [index("idx_alert_webhooks_org").on(t.organizationId, t.enabled)]);
+export const alertDeliveries = pgTable("alert_deliveries", {
+  id: id(), organizationId: orgId(), webhookId: uuid("webhook_id").notNull().references(() => alertWebhooks.id, { onDelete: "cascade" }),
+  eventKey: text("event_key").notNull(), rule: text("rule").notNull(), payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  status: text("status").notNull().default("pending"), attempts: integer("attempts").notNull().default(0), nextAttemptAt: ts("next_attempt_at").notNull().defaultNow(),
+  lastError: text("last_error"), createdAt: createdAt(), sentAt: ts("sent_at"),
+}, (t) => [uniqueIndex("uq_alert_delivery").on(t.webhookId, t.eventKey), index("idx_alert_deliveries_due").on(t.organizationId, t.status, t.nextAttemptAt)]);
