@@ -7,14 +7,18 @@ import {
 import { withTenant, type Tx } from "@/db/tenant";
 import { AppError, conflict, invalid, notFound } from "@/lib/errors";
 import { log } from "@/lib/logger";
+import { hashObject } from "@/lib/crypto";
+import { scoreAccount } from "@/modules/scoring/service";
+import { approvals } from "@/db/schema";
+import { readSettings } from "@/modules/governance/kill-switch";
 import { addAccountsFromWorkflow } from "@/modules/audiences/service";
 import { audit } from "@/modules/audit/service";
 import { authorize, can, type Ctx } from "@/modules/governance/permissions";
 
 /**
  * Rule-based automation. A workflow is a trigger, deterministic conditions and a short list of internal actions.
- * No action here sends external communication, calls an outside URL or changes CRM data; those need their own
- * approval design and are intentionally not part of this module. Models never evaluate conditions.
+ * No action here sends external communication, calls an outside URL or changes CRM data. Actions that change
+ * account data in a way people rely on (change_status) wait for a human approval on every run. Models never evaluate conditions.
  */
 export const TRIGGERS = ["signal_accepted", "intent_trend", "account_status_changed", "contact_coverage_gap"] as const satisfies readonly WorkflowTrigger[];
 export const MAX_ATTEMPTS = 3;
@@ -40,7 +44,12 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("add_to_audience"), audienceId: z.uuid() }),
   z.object({ type: z.literal("assign_owner"), userId: z.uuid() }),
   z.object({ type: z.literal("enrich_contacts") }),
+  z.object({ type: z.literal("change_status"), toStatus: z.enum(["prospect", "former_customer", "excluded", "archived"]) }),
 ]);
+
+/** Actions that never run without a recorded approval for this exact run, action and account state. */
+export const NEEDS_APPROVAL: readonly WorkflowAction["type"][] = ["change_status"];
+export const APPROVAL_DAYS = 7;
 
 export const definitionSchema = z.object({ conditions: conditionsSchema.default({}), actions: z.array(actionSchema).min(1).max(MAX_ACTIONS) });
 
@@ -87,6 +96,7 @@ export function describeAction(a: WorkflowAction): string {
     case "add_to_audience": return "Add the account to a static audience";
     case "assign_owner": return "Assign an owner if the account has none";
     case "enrich_contacts": return "Run the contact enrichment waterfall";
+    case "change_status": return `Change the account status to ${a.toStatus.replace("_", " ")} (needs approval)`;
   }
 }
 
@@ -167,12 +177,113 @@ async function runAction(org: string, runId: string, index: number, action: Work
         return rows.length ? done("Owner assigned.") : { index, type: action.type, status: "skipped", detail: "Account already has an owner; it was not changed." };
       });
     }
+    case "change_status": {
+      return withTenant(org, async (tx) => {
+        const [a] = await tx.select({ status: accounts.status }).from(accounts).where(and(eq(accounts.organizationId, org), eq(accounts.id, accountId), isNull(accounts.deletedAt))).for("update");
+        if (!a) return { index, type: action.type, status: "skipped", detail: "Account no longer exists." };
+        if ((PROTECTED_STATUSES as readonly string[]).includes(a.status)) return { index, type: action.type, status: "skipped", detail: `Account is ${a.status}; it was not changed.` };
+        if (a.status === action.toStatus) return { index, type: action.type, status: "skipped", detail: "Account already has that status." };
+        await tx.update(accounts).set({ status: action.toStatus }).where(eq(accounts.id, accountId));
+        await scoreAccount(tx, org, accountId);
+        // Deliberately does not raise account_status_changed, so workflows cannot trigger each other.
+        await audit(tx, systemActor(org), { action: "workflow.account_status_changed", objectType: "account", objectId: accountId, details: { runId, from: a.status, to: action.toStatus } });
+        return done(`Status changed from ${a.status} to ${action.toStatus}.`);
+      });
+    }
     case "enrich_contacts": {
       const { launch } = await import("@/workflows/launch"); // dynamic: avoids an import cycle through the research workflow
       await launch(org, { name: "enrichAccount", args: [accountId] }, { idempotencyKey: `wf:${runId}:${index}`, parentObjectType: "account", parentObjectId: accountId, inputSummary: { accountId, workflowRunId: runId } });
       return done("Contact enrichment started.");
     }
   }
+}
+
+/* ───── approval gate ───── */
+const gateHash = (runId: string, index: number, action: WorkflowAction, accountId: string, status: string) => hashObject({ runId, index, action, accountId, status });
+type Gate = { kind: "approved" } | { kind: "waiting" } | { kind: "blocked"; code: string; detail: string };
+
+/** Looks for an approval of exactly this run, action and current account status; asks for one if none exists. */
+async function approvalGate(org: string, runId: string, index: number, action: WorkflowAction, accountId: string, workflowId: string, version: number): Promise<Gate> {
+  return withTenant(org, async (tx) => {
+    const [acct] = await tx.select({ status: accounts.status }).from(accounts).where(and(eq(accounts.organizationId, org), eq(accounts.id, accountId)));
+    if (!acct) return { kind: "blocked", code: "ACCOUNT_MISSING", detail: "Account no longer exists." };
+    const hash = gateHash(runId, index, action, accountId, acct.status);
+    const rows = await tx.select().from(approvals).where(and(eq(approvals.organizationId, org), eq(approvals.objectType, "workflow_action"), eq(approvals.objectId, runId))).orderBy(desc(approvals.createdAt));
+    const current = rows.find((r) => r.objectVersionHash === hash);
+    // An approval made for a different account state no longer applies.
+    for (const r of rows) if (r.status === "pending" && r.objectVersionHash !== hash) await tx.update(approvals).set({ status: "stale" }).where(eq(approvals.id, r.id));
+    if (current) {
+      if (current.status === "approved") return current.expiresAt > new Date() ? { kind: "approved" } : { kind: "blocked", code: "APPROVAL_EXPIRED", detail: "The approval expired before the action ran." };
+      if (current.status === "pending") {
+        if (current.expiresAt > new Date()) return { kind: "waiting" };
+        await tx.update(approvals).set({ status: "expired" }).where(eq(approvals.id, current.id));
+        return { kind: "blocked", code: "APPROVAL_EXPIRED", detail: "Nobody decided in time." };
+      }
+      return { kind: "blocked", code: current.status === "rejected" || current.status === "changes_requested" ? "APPROVAL_REJECTED" : "APPROVAL_EXPIRED", detail: `Approval ${current.status.replace("_", " ")}.` };
+    }
+    const [wf] = await tx.select({ activatedBy: workflows.activatedBy, name: workflows.name }).from(workflows).where(eq(workflows.id, workflowId));
+    const [req] = await tx.insert(approvals).values({
+      organizationId: org, objectType: "workflow_action", objectId: runId, objectVersionHash: hash, requestedBy: wf?.activatedBy ?? null,
+      riskSummary: { audienceSize: 1, excluded: 0, flags: [describeAction(action), `Workflow: ${wf?.name ?? "unknown"}`], campaignVersion: version }, expiresAt: new Date(Date.now() + APPROVAL_DAYS * 86_400_000),
+    }).returning({ id: approvals.id });
+    await audit(tx, systemActor(org), { action: "workflow.approval_requested", objectType: "workflow", objectId: workflowId, details: { runId, approvalId: req!.id, actionIndex: index, type: action.type } });
+    return { kind: "waiting" };
+  });
+}
+
+/** Which kind of object an approval is for, so one decision endpoint can serve campaigns and workflow actions. */
+export async function approvalKind(ctx: Ctx, approvalId: string): Promise<string | null> {
+  return withTenant(ctx.organizationId, async (tx) => (await tx.select({ t: approvals.objectType }).from(approvals).where(and(eq(approvals.organizationId, ctx.organizationId), eq(approvals.id, approvalId))))[0]?.t ?? null);
+}
+
+export const workflowDecisionInput = z.object({ decision: z.enum(["approved", "rejected", "changes_requested"]), reason: z.string().trim().min(3).max(500) });
+
+/** Decides an approval for a workflow action. The decision only stands if the account is still in the state the approver was shown. */
+export async function decideWorkflowApproval(ctx: Ctx, approvalId: string, input: z.infer<typeof workflowDecisionInput>): Promise<void> {
+  authorize(ctx, "workflow:manage");
+  const outcome = await withTenant(ctx.organizationId, async (tx) => {
+    const org = ctx.organizationId;
+    const [approval] = await tx.select().from(approvals).where(and(eq(approvals.organizationId, org), eq(approvals.id, approvalId), eq(approvals.objectType, "workflow_action"))).for("update");
+    if (!approval) throw notFound("Approval");
+    if (approval.status !== "pending") throw conflict(`This request is already ${approval.status.replace("_", " ")}.`);
+    if (approval.requestedBy === ctx.userId && !(await readSettings(tx, org)).settings.allowSelfApproval) throw new AppError("FORBIDDEN", "You cannot approve an action of a workflow you activated.");
+    const [run] = await tx.select().from(workflowRuns).where(eq(workflowRuns.id, approval.objectId)).for("update");
+    const [rule] = run ? await tx.select().from(workflows).where(eq(workflows.id, run.workflowId)) : [];
+    const [v] = run ? await tx.select({ definition: workflowVersions.definition }).from(workflowVersions).where(and(eq(workflowVersions.workflowId, run.workflowId), eq(workflowVersions.version, run.version))) : [];
+    const [acct] = run ? await tx.select({ status: accounts.status }).from(accounts).where(eq(accounts.id, run.accountId)) : [];
+    const index = v && run ? v.definition.actions.findIndex((a, i) => gateHash(run.id, i, a, run.accountId, acct?.status ?? "") === approval.objectVersionHash) : -1;
+    if (!run || !rule || run.status !== "awaiting_approval" || index < 0 || approval.expiresAt <= new Date()) {
+      await tx.update(approvals).set({ status: approval.expiresAt <= new Date() ? "expired" : "stale" }).where(eq(approvals.id, approvalId));
+      if (run?.status === "awaiting_approval") await tx.update(workflowRuns).set({ status: "cancelled", errorCode: "APPROVAL_STALE", finishedAt: new Date() }).where(eq(workflowRuns.id, run.id));
+      return "stale" as const;
+    }
+    await tx.update(approvals).set({ status: input.decision, approverUserId: ctx.userId, decisionReason: input.reason, decidedAt: new Date() }).where(eq(approvals.id, approvalId));
+    await audit(tx, ctx, { action: `workflow.action_${input.decision}`, objectType: "workflow", objectId: run.workflowId, reason: input.reason, details: { runId: run.id, approvalId, actionIndex: index, type: v!.definition.actions[index]!.type } });
+    if (input.decision === "approved") await tx.update(workflowRuns).set({ status: "pending" }).where(eq(workflowRuns.id, run.id));
+    else await tx.update(workflowRuns).set({ status: "cancelled", errorCode: "APPROVAL_REJECTED", finishedAt: new Date() }).where(eq(workflowRuns.id, run.id));
+    return input.decision;
+  });
+  if (outcome === "stale") throw new AppError("APPROVAL_REQUIRED", "The request expired or the account changed. It was closed; a new request is made if the rule fires again.");
+  if (outcome === "approved") await drainRuns(ctx.organizationId, 5);
+}
+
+/** Closes approvals nobody decided in time and cancels their runs. Called by the daily maintenance run. */
+export async function expireWorkflowApprovals(org: string): Promise<number> {
+  return withTenant(org, async (tx) => {
+    const old = await tx.update(approvals).set({ status: "expired" }).where(and(eq(approvals.organizationId, org), eq(approvals.objectType, "workflow_action"), eq(approvals.status, "pending"), lt(approvals.expiresAt, new Date()))).returning({ runId: approvals.objectId });
+    if (old.length) await tx.update(workflowRuns).set({ status: "cancelled", errorCode: "APPROVAL_EXPIRED", finishedAt: new Date() }).where(and(eq(workflowRuns.organizationId, org), eq(workflowRuns.status, "awaiting_approval"), inArray(workflowRuns.id, old.map((o) => o.runId))));
+    return old.length;
+  });
+}
+
+export async function listWorkflowApprovals(ctx: Ctx) {
+  authorize(ctx, "data:read");
+  return withTenant(ctx.organizationId, async (tx) => tx.select({
+    id: approvals.id, status: approvals.status, createdAt: approvals.createdAt, expiresAt: approvals.expiresAt, decidedAt: approvals.decidedAt, decisionReason: approvals.decisionReason, requestedBy: approvals.requestedBy,
+    flags: sql<string[]>`${approvals.riskSummary}->'flags'`, runId: workflowRuns.id, workflowId: workflows.id, workflowName: workflows.name, accountId: accounts.id, accountName: accounts.legalName, accountStatus: accounts.status,
+  }).from(approvals).innerJoin(workflowRuns, eq(workflowRuns.id, approvals.objectId)).innerJoin(workflows, eq(workflows.id, workflowRuns.workflowId)).innerJoin(accounts, eq(accounts.id, workflowRuns.accountId))
+    .where(and(eq(approvals.organizationId, ctx.organizationId), eq(approvals.objectType, "workflow_action")))
+    .orderBy(sql`case when ${approvals.status} = 'pending' then 0 else 1 end`, desc(approvals.createdAt)).limit(50));
 }
 
 /** Executes one queued run. Actions are idempotent, so a retry after a partial failure is safe. */
@@ -187,8 +298,9 @@ export async function processRun(org: string, runId: string): Promise<"succeeded
   if (!loaded) return "skipped";
   const { run, rule, definition } = loaded;
   const finish = (status: string, results: WorkflowActionResult[], errorCode: string | null, attempts: number) => withTenant(org, async (tx) => {
-    await tx.update(workflowRuns).set({ status, results, errorCode, attempts, finishedAt: status === "failed" ? null : new Date() }).where(eq(workflowRuns.id, runId));
-    if (status !== "failed") await audit(tx, systemActor(org), { action: "workflow.run_finished", objectType: "workflow", objectId: run.workflowId, details: { runId, status, version: run.version } });
+    const open = status === "failed" || status === "awaiting_approval";
+    await tx.update(workflowRuns).set({ status, results, errorCode, attempts, finishedAt: open ? null : new Date() }).where(eq(workflowRuns.id, runId));
+    if (!open) await audit(tx, systemActor(org), { action: "workflow.run_finished", objectType: "workflow", objectId: run.workflowId, details: { runId, status, version: run.version } });
   });
   if (!rule || rule.status !== "active" || !definition) {
     await finish("cancelled", [], "WORKFLOW_NOT_ACTIVE", run.attempts);
@@ -198,6 +310,19 @@ export async function processRun(org: string, runId: string): Promise<"succeeded
   const attempts = run.attempts + 1;
   for (const [index, action] of definition.actions.entries()) {
     try {
+      if (NEEDS_APPROVAL.includes(action.type)) {
+        const gate = await approvalGate(org, runId, index, action, run.accountId, run.workflowId, run.version);
+        if (gate.kind === "waiting") {
+          results.push({ index, type: action.type, status: "skipped", detail: "Waiting for approval." });
+          await finish("awaiting_approval", results, null, run.attempts);
+          return "skipped";
+        }
+        if (gate.kind === "blocked") {
+          results.push({ index, type: action.type, status: "skipped", detail: gate.detail });
+          await finish("cancelled", results, gate.code, attempts);
+          return "cancelled";
+        }
+      }
       results.push(await runAction(org, runId, index, action, run.accountId));
     } catch (error) {
       const code = error instanceof AppError ? error.code : "UNKNOWN";
@@ -341,7 +466,7 @@ export async function dryRun(ctx: Ctx, id: string, input: z.infer<typeof dryRunI
   });
 }
 
-export const runsQuery = z.object({ workflowId: z.uuid().optional(), status: z.enum(["pending", "succeeded", "failed", "dead", "rate_limited", "cancelled"]).optional(), limit: z.coerce.number().int().min(1).max(100).default(50) });
+export const runsQuery = z.object({ workflowId: z.uuid().optional(), status: z.enum(["pending", "awaiting_approval", "succeeded", "failed", "dead", "rate_limited", "cancelled"]).optional(), limit: z.coerce.number().int().min(1).max(100).default(50) });
 
 export async function listRuns(ctx: Ctx, query: z.infer<typeof runsQuery>) {
   authorize(ctx, "data:read");

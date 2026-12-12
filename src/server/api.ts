@@ -159,7 +159,11 @@ body("campaigns/:id/process", empty, async (ctx, _d, [id]) => {
   return processCampaign(ctx.organizationId, id!);
 });
 body("campaigns/:id/recipients", z.object({ contactId: z.uuid(), paused: z.boolean() }), async (ctx, d, [id]) => (await campaigns.setRecipientPaused(ctx, id!, d.contactId, d.paused), done));
-body("approvals/:id/decision", campaigns.decisionInput, async (ctx, d, [id]) => (await campaigns.decideApproval(ctx, id!, d), done));
+body("approvals/:id/decision", campaigns.decisionInput, async (ctx, d, [id]) => {
+  const kind = await workflowRules.approvalKind(ctx, id!);
+  await (kind === "workflow_action" ? workflowRules.decideWorkflowApproval(ctx, id!, d) : campaigns.decideApproval(ctx, id!, d));
+  return done;
+});
 body("outreach/:id/retry", empty, async (ctx, _d, [id]) => (await retryMessage(ctx, id!), done));
 body("demo/simulate", simulateInput, async (ctx, d) => {
   const result = await simulateProviderEvent(ctx, d);

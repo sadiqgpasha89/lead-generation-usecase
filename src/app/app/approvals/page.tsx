@@ -3,6 +3,7 @@ import { ActionButton } from "@/components/client";
 import { Badge, Card, date, dateTime, Empty, PageHeader, Status, Table } from "@/components/ui";
 import { load, pageSession } from "@/lib/page";
 import { listApprovals } from "@/modules/campaigns/service";
+import { listWorkflowApprovals } from "@/modules/workflows/service";
 import { can } from "@/modules/governance/permissions";
 
 export const metadata = { title: "Approvals" };
@@ -10,6 +11,9 @@ export const metadata = { title: "Approvals" };
 export default async function Approvals() {
   const { ctx } = await pageSession();
   const rows = await load(listApprovals(ctx));
+  const wf = await load(listWorkflowApprovals(ctx));
+  const wfPending = wf.filter((r) => r.status === "pending");
+  const wfApprover = can(ctx.role, "workflow:manage");
   const pending = rows.filter((r) => r.approval.status === "pending");
   const approver = can(ctx.role, "campaign:approve");
   const pii = can(ctx.role, "contact:read_pii");
@@ -17,7 +21,17 @@ export default async function Approvals() {
     <>
       <PageHeader title="Approvals" description="Each decision is bound to an immutable version hash. Any material change voids it. Requesters cannot approve their own work." />
       <div className="space-y-4">
-        {!pending.length && <Empty title="Nothing awaiting approval" />}
+        {!pending.length && !wfPending.length && <Empty title="Nothing awaiting approval" />}
+        {wfPending.map((r) => (
+          <Card key={r.id} title={`Workflow action: ${r.workflowName}`} actions={wfApprover ? <>
+            <ActionButton variant="primary" label="Approve" endpoint={`approvals/${r.id}/decision`} body={{ decision: "approved" }} reason confirm="Lets this one run change this account as described. The approval only holds while the account stays in its current state." />
+            <ActionButton variant="danger" label="Reject" endpoint={`approvals/${r.id}/decision`} body={{ decision: "rejected" }} reason />
+          </> : <Badge tone="warn">Approver permission required</Badge>}>
+            <p className="text-sm">Account <Link className="link" href={`/app/accounts/${r.accountId}`}>{r.accountName}</Link> (currently {r.accountStatus.replace("_", " ")}) · requested {dateTime(r.createdAt)} · expires {date(r.expiresAt)}</p>
+            <ul className="my-2 list-disc pl-5 text-sm">{(r.flags ?? []).map((f) => <li key={f}>{f}</li>)}</ul>
+            <Link className="link text-sm" href={`/app/workflows/${r.workflowId}`}>Open workflow</Link>
+          </Card>
+        ))}
         {pending.map((r) => (
           <Card key={r.approval.id} title={r.campaignName} actions={approver && r.approval.requestedBy !== ctx.userId ? <>
             <ActionButton variant="primary" label="Approve" endpoint={`approvals/${r.approval.id}/decision`} body={{ decision: "approved" }} reason confirm="Approves exactly this content, audience, sender, schedule and limits." />
@@ -33,6 +47,9 @@ export default async function Approvals() {
             <Link className="link mt-2 inline-block text-sm" href={`/app/campaigns/${r.campaignId}`}>Open campaign</Link>
           </Card>
         ))}
+        {wf.some((r) => r.status !== "pending") && <Card title="Workflow actions: decided and expired">
+          <Table caption="Workflow action history" head={["Workflow", "Account", "Decision", "Decided", "Reason"]} rows={wf.filter((r) => r.status !== "pending").map((r) => [<Link key="w" className="link" href={`/app/workflows/${r.workflowId}`}>{r.workflowName}</Link>, r.accountName, <Status key="s" value={r.status} />, dateTime(r.decidedAt), r.decisionReason ?? "—"])} />
+        </Card>}
         <Card title="Decided and expired">
           <Table caption="History" head={["Campaign", "Decision", "Requested by", "Decided", "Reason"]} rows={rows.filter((r) => r.approval.status !== "pending").map((r) => [<Link key="l" className="link" href={`/app/campaigns/${r.campaignId}`}>{r.campaignName}</Link>, <Status key="s" value={r.approval.status} />, r.requester ?? "—", dateTime(r.approval.decidedAt), r.approval.decisionReason ?? "—"])} />
         </Card>
