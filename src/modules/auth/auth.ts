@@ -1,12 +1,13 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins";
 import { systemDb } from "@/db/client";
 import { authAccount, authSession, authTwoFactor, authUser, authVerification } from "@/db/schema";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { assertPasswordAllowed, MAX_SESSION_HOURS } from "./policy";
 import { assertPasswordSignInAllowed } from "@/modules/identity/enforcement";
 
 function create() {
@@ -20,12 +21,25 @@ function create() {
     }),
     // Accounts are created by administrators through invitations; there is no public sign-up.
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
-    session: { expiresIn: 60 * 60 * 8, updateAge: 60 * 30 },
+    // The cookie lives for the longest policy allows (24 h). The per-organization limits and the idle timeout are enforced in resolveSession,
+    // which records activity itself, so Better Auth's own refresh is switched off.
+    session: { expiresIn: 60 * 60 * MAX_SESSION_HOURS, disableSessionRefresh: true },
     telemetry: { enabled: false },
     logger: { disabled: true },
     hooks: {
       // Organisations that enforce SSO cannot be entered with a password (owners keep a break-glass path).
       before: createAuthMiddleware(async (c) => {
+        // The password rules also apply when a signed-in person changes their own password through the auth endpoints.
+        if (c.path === "/change-password" || c.path === "/set-password") {
+          const session = await getSessionFromCtx(c);
+          const pw = (c.body as { newPassword?: unknown } | undefined)?.newPassword;
+          if (!session || typeof pw !== "string") return;
+          try { await assertPasswordAllowed(pw, session.user.email); } catch (error) {
+            if (error instanceof AppError) throw new APIError("BAD_REQUEST", { message: [error.message, ...error.details].join(" ") });
+            throw error;
+          }
+          return;
+        }
         if (c.path !== "/sign-in/email") return;
         const email = (c.body as { email?: unknown } | undefined)?.email;
         if (typeof email !== "string") return;

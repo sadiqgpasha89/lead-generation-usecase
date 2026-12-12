@@ -6,6 +6,7 @@ import { withTenant } from "@/db/tenant";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { AppError, conflict, invalid, notFound } from "@/lib/errors";
+import { assertPasswordAllowed, minLengthForEmail, policyOf } from "@/modules/auth/policy";
 import { memberMfa } from "@/modules/auth/mfa";
 import { provisionUser, revokeSessions } from "@/modules/auth/accounts";
 import { audit } from "@/modules/audit/service";
@@ -56,6 +57,8 @@ export async function acceptInvitation(input: z.infer<typeof acceptInput>): Prom
   const row = await readInvitation(input.token);
   if (!row) throw notFound("Invitation");
   const { invitation } = row;
+  const [invitedOrg] = await systemDb().select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, invitation.organizationId));
+  await assertPasswordAllowed(input.password, invitation.email, Math.max(await minLengthForEmail(invitation.email), invitedOrg ? policyOf(invitedOrg.settings).minPasswordLength : 0));
   const [claimed] = await systemDb().update(invitations).set({ acceptedAt: new Date() }).where(and(eq(invitations.id, invitation.id), isNull(invitations.acceptedAt))).returning({ id: invitations.id });
   if (!claimed) throw conflict("This invitation was already used.");
   const { userId, created } = await provisionUser({ email: invitation.email, name: input.name, password: input.password });

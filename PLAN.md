@@ -43,6 +43,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M15 Workflow actions that need human approval (`change_status`), bound to account state, audited (see `docs/workflows.md`)
 - [x] M16 Workflow action: send account to HubSpot after approval (see `docs/workflows.md`)
 - [x] M17 Multi-account assistant over an audience or 2–8 accounts, same grounding rules (see `docs/assistant.md`)
+- [x] M18 Per-organization session lifetime, idle timeout and password rules (see `docs/auth-policy.md`)
 
 ## Production data policy
 
