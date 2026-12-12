@@ -815,3 +815,11 @@ export const retentionRuns = pgTable("retention_runs", {
   results: jsonb("results").$type<{ dataClass: string; days: number; matched: number; deleted: number }[]>().notNull(),
   requestedBy: userRef("requested_by"), startedAt: ts("started_at").notNull().defaultNow(),
 }, (t) => [index("idx_retention_runs_org").on(t.organizationId, t.startedAt)]);
+
+/* ───── data-subject requests (M19) ───── */
+/** A request from a person to see (access) or erase what is held about them. The address itself is not stored: only a hash for matching and a masked form for display. */
+export const privacyRequests = pgTable("privacy_requests", {
+  id: id(), organizationId: orgId(), kind: text("kind").notNull(), subjectHash: text("subject_hash").notNull(), subjectMask: text("subject_mask").notNull(),
+  status: text("status").notNull().default("open"), receivedAt: ts("received_at").notNull().defaultNow(), dueAt: ts("due_at").notNull(), note: text("note"),
+  outcome: jsonb("outcome").$type<Record<string, number | string | boolean>>(), handledBy: userRef("handled_by"), completedAt: ts("completed_at"), createdBy: userRef("created_by"), createdAt: createdAt(),
+}, (t) => [index("idx_privacy_requests_org").on(t.organizationId, t.status, t.dueAt), uniqueIndex("uq_privacy_open").on(t.organizationId, t.kind, t.subjectHash).where(sql`status = 'open'`)]);
