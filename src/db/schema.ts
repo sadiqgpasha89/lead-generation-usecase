@@ -731,6 +731,8 @@ export type WorkflowAction =
   | { type: "add_to_audience"; audienceId: string }
   | { type: "assign_owner"; userId: string }
   | { type: "enrich_contacts" }
+  /** Pushes the account's fit score and top signal to HubSpot (creating the company if none matches). Needs approval. */
+  | { type: "sync_to_crm" }
   /** Needs a human approval for every run before it executes. */
   | { type: "change_status"; toStatus: "prospect" | "former_customer" | "excluded" | "archived" };
 export type WorkflowDefinition = { conditions: WorkflowConditions; actions: WorkflowAction[] };

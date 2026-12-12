@@ -18,7 +18,7 @@ export function definitionFields(trigger: WorkflowTrigger, o: Opts): Field[] {
         ? [{ name: "definition.conditions.toStatuses", label: "Account moved to", type: "multi", options: accountStatusEnum.enumValues.map((v) => [v, v.replaceAll("_", " ")]) }]
         : [];
   const action = (i: number): Field[] => [
-    { name: `definition.actions.${i}.type`, label: `Action ${i + 1}`, type: "select", required: i === 0, options: [["create_task", "Create a task"], ["add_to_audience", "Add to a static audience"], ["assign_owner", "Assign owner (only if none)"], ["change_status", "Change account status (needs approval)"], ...(trigger === "contact_coverage_gap" ? [] : [["enrich_contacts", "Enrich contacts"] as [string, string]])] },
+    { name: `definition.actions.${i}.type`, label: `Action ${i + 1}`, type: "select", required: i === 0, options: [["create_task", "Create a task"], ["add_to_audience", "Add to a static audience"], ["assign_owner", "Assign owner (only if none)"], ["change_status", "Change account status (needs approval)"], ["sync_to_crm", "Send score and top signal to HubSpot (needs approval)"], ...(trigger === "contact_coverage_gap" ? [] : [["enrich_contacts", "Enrich contacts"] as [string, string]])] },
     { name: `definition.actions.${i}.title`, label: `Action ${i + 1}: task title`, help: "Used by “Create a task”." },
     { name: `definition.actions.${i}.assignTo`, label: `Action ${i + 1}: task assignee`, type: "select", options: [["account_owner", "Account owner"], ["unassigned", "Unassigned"]] },
     { name: `definition.actions.${i}.audienceId`, label: `Action ${i + 1}: audience`, type: "select", options: o.audiences },

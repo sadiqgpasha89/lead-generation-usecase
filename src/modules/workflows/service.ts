@@ -44,11 +44,12 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("add_to_audience"), audienceId: z.uuid() }),
   z.object({ type: z.literal("assign_owner"), userId: z.uuid() }),
   z.object({ type: z.literal("enrich_contacts") }),
+  z.object({ type: z.literal("sync_to_crm") }),
   z.object({ type: z.literal("change_status"), toStatus: z.enum(["prospect", "former_customer", "excluded", "archived"]) }),
 ]);
 
 /** Actions that never run without a recorded approval for this exact run, action and account state. */
-export const NEEDS_APPROVAL: readonly WorkflowAction["type"][] = ["change_status"];
+export const NEEDS_APPROVAL: readonly WorkflowAction["type"][] = ["change_status", "sync_to_crm"];
 export const APPROVAL_DAYS = 7;
 
 export const definitionSchema = z.object({ conditions: conditionsSchema.default({}), actions: z.array(actionSchema).min(1).max(MAX_ACTIONS) });
@@ -96,6 +97,7 @@ export function describeAction(a: WorkflowAction): string {
     case "add_to_audience": return "Add the account to a static audience";
     case "assign_owner": return "Assign an owner if the account has none";
     case "enrich_contacts": return "Run the contact enrichment waterfall";
+    case "sync_to_crm": return "Send fit score and top signal to HubSpot, creating the company if none matches (needs approval)";
     case "change_status": return `Change the account status to ${a.toStatus.replace("_", " ")} (needs approval)`;
   }
 }
@@ -107,6 +109,12 @@ async function loadFacts(tx: Tx, org: string, accountId: string): Promise<Facts 
   const [s] = await tx.select({ score: sql<number | null>`max(${scoreSnapshots.totalScore})` }).from(scoreSnapshots)
     .where(and(eq(scoreSnapshots.organizationId, org), eq(scoreSnapshots.accountId, accountId), eq(scoreSnapshots.isLatest, true), eq(scoreSnapshots.excluded, false)));
   return { status: a.status, country: a.country, industry: a.industry, fitScore: s?.score ?? null, ownerUserId: a.owner };
+}
+
+/** Authority cannot be gained by wrapping an action in a workflow: whoever saves or activates it must hold the permission the action normally needs. */
+function assertActionPermissions(ctx: Ctx, def: WorkflowDefinition): void {
+  if (def.actions.some((a) => a.type === "sync_to_crm")) authorize(ctx, "crm:sync");
+  if (def.actions.some((a) => a.type === "change_status")) authorize(ctx, "account:write");
 }
 
 async function checkReferences(tx: Tx, org: string, def: WorkflowDefinition): Promise<void> {
@@ -176,6 +184,12 @@ async function runAction(org: string, runId: string, index: number, action: Work
         const rows = await tx.update(accounts).set({ ownerUserId: action.userId }).where(and(eq(accounts.organizationId, org), eq(accounts.id, accountId), isNull(accounts.ownerUserId))).returning({ id: accounts.id });
         return rows.length ? done("Owner assigned.") : { index, type: action.type, status: "skipped", detail: "Account already has an owner; it was not changed." };
       });
+    }
+    case "sync_to_crm": {
+      const { syncAccountForWorkflow } = await import("@/modules/crm/service"); // dynamic: keeps the CRM client out of workflow module load
+      const r = await syncAccountForWorkflow(org, accountId, runId);
+      if (r.status === "failed") throw new AppError("PROVIDER_UNAVAILABLE", r.detail);
+      return { index, type: action.type, status: r.status === "done" ? "done" : "skipped", detail: r.detail };
     }
     case "change_status": {
       return withTenant(org, async (tx) => {
@@ -361,6 +375,7 @@ export const workflowInput = z.object({
 export async function createWorkflow(ctx: Ctx, input: z.infer<typeof workflowInput>) {
   authorize(ctx, "workflow:manage");
   validateForTrigger(input.trigger, input.definition);
+  assertActionPermissions(ctx, input.definition);
   return withTenant(ctx.organizationId, async (tx) => {
     const org = ctx.organizationId;
     await checkReferences(tx, org, input.definition);
@@ -382,6 +397,7 @@ export async function saveVersion(ctx: Ctx, id: string, input: z.infer<typeof ve
     const [rule] = await tx.select().from(workflows).where(and(eq(workflows.organizationId, org), eq(workflows.id, id))).for("update");
     if (!rule) throw notFound("Workflow");
     validateForTrigger(rule.trigger, input.definition);
+    assertActionPermissions(ctx, input.definition);
     await checkReferences(tx, org, input.definition);
     const version = rule.latestVersion + 1;
     await tx.insert(workflowVersions).values({ organizationId: org, workflowId: id, version, definition: input.definition, note: input.note, createdBy: ctx.userId });
@@ -403,6 +419,7 @@ export async function activateWorkflow(ctx: Ctx, id: string, input: z.infer<type
     const version = input.version ?? rule.latestVersion;
     const [v] = await tx.select({ definition: workflowVersions.definition }).from(workflowVersions).where(and(eq(workflowVersions.workflowId, id), eq(workflowVersions.version, version)));
     if (!v) throw notFound("Workflow version");
+    assertActionPermissions(ctx, v.definition);
     await checkReferences(tx, org, v.definition); // re-check: an audience or member may have been removed since it was saved
     const rollback = rule.activeVersion !== null && version < rule.activeVersion;
     await tx.update(workflows).set({ status: "active", activeVersion: version, activatedBy: ctx.userId, activatedAt: new Date(), updatedAt: new Date() }).where(eq(workflows.id, id));

@@ -7,7 +7,7 @@ import { sha256 } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { AppError, conflict, invalid, notFound } from "@/lib/errors";
 import { log } from "@/lib/logger";
-import { audit } from "@/modules/audit/service";
+import { audit, type Actor } from "@/modules/audit/service";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { credentialFingerprint, hubspot, hubspotConfigured, hubspotWebhookBody, requireDomain, verifyHubSpotSignature, type HubSpotCompany } from "./hubspot";
 
@@ -105,7 +105,11 @@ async function loadAccounts(tx: Tx, org: string, input: z.infer<typeof syncInput
 /** Read-only: compares each account with HubSpot and says exactly what an apply would do. */
 export async function previewSync(ctx: Ctx, input: z.infer<typeof syncInput>): Promise<{ items: PlanItem[]; missingProperties: string[] }> {
   authorize(ctx, "crm:sync");
-  const accountsToSync = await withTenant(ctx.organizationId, async (tx) => { await requireConnection(tx, ctx.organizationId); return loadAccounts(tx, ctx.organizationId, input); });
+  return planSync(ctx.organizationId, input);
+}
+
+async function planSync(org: string, input: z.infer<typeof syncInput>): Promise<{ items: PlanItem[]; missingProperties: string[] }> {
+  const accountsToSync = await withTenant(org, async (tx) => { await requireConnection(tx, org); return loadAccounts(tx, org, input); });
   const missing = await hubspot.missingOwnedProperties();
   const items: PlanItem[] = [];
   for (const a of accountsToSync) {
@@ -138,7 +142,20 @@ export type ApplyResult = { accountId: string; name: string; action: PlanItem["a
 /** Recomputes the plan at apply time (state may have changed since the preview) and then writes it. */
 export async function applySync(ctx: Ctx, input: z.infer<typeof syncInput>, options: { pauseMs?: number } = {}): Promise<{ results: ApplyResult[]; missingProperties: string[] }> {
   authorize(ctx, "crm:sync");
-  const { items, missingProperties } = await previewSync(ctx, input);
+  return applyPlan(ctx.organizationId, ctx, input, options);
+}
+
+/**
+ * Sync one account on behalf of an approved workflow run. The approval is the authorization, so there is no role check here;
+ * the same plan rules apply (blocked statuses, KAN-owned properties only) and the audit entry names the run.
+ */
+export async function syncAccountForWorkflow(org: string, accountId: string, runId: string): Promise<ApplyResult> {
+  const { results } = await applyPlan(org, { organizationId: org, actorType: "system" }, { accountIds: [accountId] }, { pauseMs: 0 }, { workflowRunId: runId });
+  return results[0] ?? { accountId, name: "", action: "skip", status: "skipped", detail: "Account not found." };
+}
+
+async function applyPlan(org: string, actor: Actor, input: z.infer<typeof syncInput>, options: { pauseMs?: number }, extra: Record<string, unknown> = {}): Promise<{ results: ApplyResult[]; missingProperties: string[] }> {
+  const { items, missingProperties } = await planSync(org, input);
   const pause = options.pauseMs ?? 250; // HubSpot search allows about 5 requests per second
   const results: ApplyResult[] = [];
   for (const item of items) {
@@ -147,14 +164,14 @@ export async function applySync(ctx: Ctx, input: z.infer<typeof syncInput>, opti
     try {
       const props = Object.fromEntries(item.changes.map((c) => [c.property, c.to]));
       const company = item.action === "create" ? await hubspot.createCompany(item.create!) : await hubspot.updateCompany(item.externalId!, props);
-      await withTenant(ctx.organizationId, async (tx) => {
-        await tx.insert(crmObjectMappings).values({ organizationId: ctx.organizationId, provider: PROVIDER, accountId: item.accountId, externalId: company.id, lastSyncedAt: new Date(), lastDirection: "outbound", syncedHash: sha256(JSON.stringify(props)) })
+      await withTenant(org, async (tx) => {
+        await tx.insert(crmObjectMappings).values({ organizationId: org, provider: PROVIDER, accountId: item.accountId, externalId: company.id, lastSyncedAt: new Date(), lastDirection: "outbound", syncedHash: sha256(JSON.stringify(props)) })
           .onConflictDoUpdate({ target: [crmObjectMappings.organizationId, crmObjectMappings.provider, crmObjectMappings.accountId], set: { externalId: company.id, lastSyncedAt: new Date(), lastDirection: "outbound", syncedHash: sha256(JSON.stringify(props)) } });
-        await audit(tx, ctx, { action: item.action === "create" ? "crm.company_created" : "crm.company_updated", objectType: "account", objectId: item.accountId, details: { provider: PROVIDER, externalId: company.id, properties: Object.keys(props) } });
+        await audit(tx, actor, { action: item.action === "create" ? "crm.company_created" : "crm.company_updated", objectType: "account", objectId: item.accountId, details: { provider: PROVIDER, externalId: company.id, properties: Object.keys(props), ...extra } });
       });
       results.push(result("done", item.action === "create" ? "Created in HubSpot." : "Updated in HubSpot."));
     } catch (error) {
-      log.error("crm sync item failed", { organizationId: ctx.organizationId, errorName: (error as Error).name });
+      log.error("crm sync item failed", { organizationId: org, errorName: (error as Error).name });
       results.push(result("failed", error instanceof AppError ? error.message.slice(0, 200) : "Unexpected error. See logs."));
     }
     if (pause) await new Promise((r) => setTimeout(r, pause));
