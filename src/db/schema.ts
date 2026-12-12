@@ -693,9 +693,9 @@ export const serviceAccounts = pgTable("service_accounts", {
 /* ───── enrichment waterfall and data quality (enterprise GTM brief, milestone M5) ───── */
 /** Ordered provider list per organisation. Providers not listed here are appended after the listed ones, enabled, until an admin reorders them. */
 export const enrichmentWaterfall = pgTable("enrichment_waterfall_steps", {
-  organizationId: orgId(), providerId: text("provider_id").notNull(), position: integer("position").notNull(), enabled: boolean("enabled").notNull().default(true),
+  organizationId: orgId(), capability: text("capability").notNull().default("contacts"), providerId: text("provider_id").notNull(), position: integer("position").notNull(), enabled: boolean("enabled").notNull().default(true),
   updatedBy: userRef("updated_by"), updatedAt: updatedAt(),
-}, (t) => [primaryKey({ columns: [t.organizationId, t.providerId] })]);
+}, (t) => [primaryKey({ columns: [t.organizationId, t.capability, t.providerId] })]);
 
 /** One row per provider call in a waterfall run. The unique key makes a replayed run skip calls that already completed. */
 export const enrichmentAttempts = pgTable("enrichment_attempts", {

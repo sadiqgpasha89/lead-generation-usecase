@@ -9,7 +9,7 @@ import { audit } from "@/modules/audit/service";
 import { isPersonalEmail } from "@/modules/governance/eligibility";
 import { authorize, type Ctx } from "@/modules/governance/permissions";
 import { normalizeEmail } from "@/modules/governance/suppression";
-import { getContactProviders, getVerificationProvider, type ContactEnrichmentProvider } from "@/modules/integrations/providers";
+import { getContactProviders, getVerificationProvider, type ContactEnrichmentProvider, type ProviderMetadata } from "@/modules/integrations/providers";
 import { dispatchEvent, drainRuns } from "@/modules/workflows/service";
 import { allowance } from "./budget";
 import { scoreAccount } from "@/modules/scoring/service";
@@ -46,7 +46,7 @@ const breakerFor = (id: string): CircuitBreaker => {
 
 export type ProviderStep = { providerId: string; displayName: string; simulated: boolean; costPerRecordUsd: number; enabled: boolean; position: number };
 
-function mergeWithConfig(available: ContactEnrichmentProvider[], rows: { providerId: string; position: number; enabled: boolean }[]): ProviderStep[] {
+export function mergeWithConfig(available: { meta: ProviderMetadata }[], rows: { providerId: string; position: number; enabled: boolean }[]): ProviderStep[] {
   const byId = new Map(rows.map((r) => [r.providerId, r]));
   const listed = available.filter((p) => byId.has(p.meta.id)).sort((a, b) => byId.get(a.meta.id)!.position - byId.get(b.meta.id)!.position);
   const unlisted = available.filter((p) => !byId.has(p.meta.id));
@@ -58,7 +58,7 @@ function mergeWithConfig(available: ContactEnrichmentProvider[], rows: { provide
 
 async function configuredSteps(tx: Tx, organizationId: string): Promise<{ steps: ProviderStep[]; providers: Map<string, ContactEnrichmentProvider> }> {
   const available = getContactProviders();
-  const rows = await tx.select().from(enrichmentWaterfall).where(eq(enrichmentWaterfall.organizationId, organizationId));
+  const rows = await tx.select().from(enrichmentWaterfall).where(and(eq(enrichmentWaterfall.organizationId, organizationId), eq(enrichmentWaterfall.capability, "contacts")));
   return { steps: mergeWithConfig(available, rows), providers: new Map(available.map((p) => [p.meta.id, p])) };
 }
 
@@ -79,7 +79,7 @@ export async function setWaterfall(ctx: Ctx, input: z.infer<typeof waterfallInpu
   const unknown = ids.filter((id) => !known.has(id));
   if (unknown.length) throw invalid(`Unknown provider: ${unknown.join(", ")}`);
   return withTenant(ctx.organizationId, async (tx) => {
-    await tx.delete(enrichmentWaterfall).where(eq(enrichmentWaterfall.organizationId, ctx.organizationId));
+    await tx.delete(enrichmentWaterfall).where(and(eq(enrichmentWaterfall.organizationId, ctx.organizationId), eq(enrichmentWaterfall.capability, "contacts")));
     await tx.insert(enrichmentWaterfall).values(input.steps.map((s, i) => ({ organizationId: ctx.organizationId, providerId: s.providerId, position: i + 1, enabled: s.enabled, updatedBy: ctx.userId })));
     await audit(tx, ctx, { action: "enrichment.waterfall_configured", objectType: "integration", details: { order: input.steps.map((s) => `${s.providerId}${s.enabled ? "" : " (off)"}`) } });
     return (await configuredSteps(tx, ctx.organizationId)).steps;

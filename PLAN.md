@@ -29,14 +29,15 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M2 Intent topics: service, API (`/api/v1/intent/*`, `/api/v1/accounts/:id/intent`), page (`/app/intent`), tests
 - [x] M3 MCP read-only server: 9 tools, hashed service-account keys, per-call audit (see `AI_AND_MCP.md`); OAuth and write tools deferred
 - [x] M4 Search upgrade: nested AND/OR/NOT filters, signal/intent/audience conditions, people search with title synonyms, shareable URLs and saved views (see `docs/search.md`)
-- [x] M5 Contact enrichment waterfall (ordered providers, budget, breaker, replay-safe attempts, conservative merge) and data-quality dashboard (see `docs/enrichment.md`); firmographic waterfall deferred
+- [x] M5 Contact enrichment waterfall (ordered providers, budget, breaker, replay-safe attempts, conservative merge) and data-quality dashboard (see `docs/enrichment.md`)
 - [x] M6 Workflow automation on signal/intent triggers: versions, dry run, rollback, pause, rate limits, dead-letter and retry, internal actions only (see `docs/workflows.md`); more triggers and external actions deferred
 - [x] M7a HubSpot company connector (preview-then-apply sync, owned-property policy, lifecycle protection, signed webhook, MCP `get_crm_context`; see `docs/hubspot.md`). Not yet run against a live portal.
 - [x] M7b Context assistant: grounded, cited Q&A per account with deterministic evidence retrieval and code-enforced grounding (see `docs/assistant.md`); cross-account questions and committee/contact data deferred
 - [x] M8 OIDC single sign-on with DNS-verified domains and enforcement, SCIM 2.0 user provisioning, retention policies with preview, legal hold and audited runs (see `docs/identity.md`, `docs/retention.md`). Not verified against a live identity provider; SAML, groups, MFA and data residency deferred
-- [x] M9 Per-organization enrichment spend limits (per run and per day) and opt-in scheduled re-verification of stale contacts (see `docs/enrichment.md`); firmographic waterfall deferred
+- [x] M9 Per-organization enrichment spend limits (per run and per day) and opt-in scheduled re-verification of stale contacts (see `docs/enrichment.md`)
 - [x] M10 Search export (companies; people with permission, reason, suppression exclusion and audit) and result facets (see `docs/search.md`)
 - [x] M11 Workflow triggers for account status changes and contact coverage gaps (see `docs/workflows.md`)
+- [x] M12 Firmographic enrichment waterfall: fills only empty company fields, with provenance, budget and replay safety (see `docs/enrichment.md`)
 
 ## Production data policy
 

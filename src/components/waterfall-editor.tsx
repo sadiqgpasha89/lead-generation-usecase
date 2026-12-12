@@ -6,7 +6,7 @@ import { api } from "./client";
 type Step = { providerId: string; displayName: string; simulated: boolean; costPerRecordUsd: number; enabled: boolean };
 
 /** Reorders and toggles waterfall providers. Order is the order providers are tried. */
-export function WaterfallEditor({ initial, canEdit }: { initial: Step[]; canEdit: boolean }) {
+export function WaterfallEditor({ initial, canEdit, endpoint = "enrichment/waterfall" }: { initial: Step[]; canEdit: boolean; endpoint?: string }) {
   const [steps, setSteps] = useState(initial);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,7 @@ export function WaterfallEditor({ initial, canEdit }: { initial: Step[]; canEdit
     setBusy(true);
     setMsg(null);
     try {
-      await api("enrichment/waterfall", { steps: steps.map((s) => ({ providerId: s.providerId, enabled: s.enabled })) });
+      await api(endpoint, { steps: steps.map((s) => ({ providerId: s.providerId, enabled: s.enabled })) });
       setMsg({ ok: true, text: "Waterfall saved." });
     } catch (e) {
       setMsg({ ok: false, text: (e as { message?: string }).message ?? "Could not save." });
