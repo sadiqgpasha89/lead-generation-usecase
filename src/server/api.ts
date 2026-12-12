@@ -25,7 +25,9 @@ import * as audiences from "@/modules/audiences/service";
 import * as search from "@/modules/search/service";
 import { fieldCatalogue } from "@/modules/search/filter";
 import * as mcpKeys from "@/modules/mcp/keys";
+import * as enrichment from "@/modules/enrichment/service";
 import * as intent from "@/modules/intent/service";
+import * as quality from "@/modules/quality/service";
 import * as inbound from "@/modules/inbound/service";
 import * as inbox from "@/modules/inbox/service";
 import * as intelligence from "@/modules/intelligence/service";
@@ -234,6 +236,13 @@ body("intent/topics", intent.topicInput, (ctx, d) => intent.createTopic(ctx, d),
 get("intent/topics/:id/accounts", (ctx, { params, query }) => intent.listTopicAccounts(ctx, params[0]!, intent.topicAccountsQuery.parse(query)));
 body("intent/observations", intent.observationsInput, (ctx, d) => intent.recordObservations(ctx, d), 201);
 get("accounts/:id/intent", (ctx, { params }) => intent.getAccountIntent(ctx, params[0]!));
+
+/* enrichment waterfall and data quality */
+get("enrichment/waterfall", (ctx) => enrichment.getWaterfall(ctx));
+body("enrichment/waterfall", enrichment.waterfallInput, (ctx, d) => enrichment.setWaterfall(ctx, d));
+get("enrichment/attempts", (ctx, { query }) => enrichment.listAttempts(ctx, enrichment.attemptsQuery.parse(query)));
+body("accounts/:id/enrich", empty, (ctx, _d, [id]) => jobs.requestEnrichment(ctx, id!), 202);
+get("data-quality", (ctx) => quality.getDataQuality(ctx));
 
 /* advanced search */
 body("search/companies", search.companySearchInput, (ctx, d) => search.searchCompanies(ctx, d));

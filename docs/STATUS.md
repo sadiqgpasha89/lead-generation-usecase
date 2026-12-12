@@ -14,7 +14,7 @@
 **Not yet verified (external infra / later phases):** Vercel staging/production live deployment; managed PostgreSQL RLS run against external Neon/RDS instance; Anthropic adapter against live API; browser Playwright automation.
 
 ## Enterprise GTM brief (see `/PLAN.md`)
-M1 Audiences and M2 Intent & Topics are implemented and tested (migration `0008`, 6 new integration tests, RLS on 4 new tables). MCP read-only server (M3) is implemented; OAuth, contact tools and write tools are not. Advanced search (M4) is implemented. Enrichment waterfall, workflow builder and CRM connectors are not started.
+M1 Audiences and M2 Intent & Topics are implemented and tested (migration `0008`, 6 new integration tests, RLS on 4 new tables). MCP read-only server (M3) is implemented; OAuth, contact tools and write tools are not. Advanced search (M4) is implemented. Contact enrichment waterfall and data quality (M5) are implemented; workflow builder and CRM connectors are not started.
 
 ## Acceptance criteria & capability coverage
 | Area | Current State | Gaps vs Blueprint | Target Phase |

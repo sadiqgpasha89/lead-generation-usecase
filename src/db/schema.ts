@@ -683,3 +683,22 @@ export const serviceAccounts = pgTable("service_accounts", {
   role: roleEnum("role").notNull().default("analyst"), createdBy: userRef("created_by"), createdAt: createdAt(),
   expiresAt: ts("expires_at").notNull(), lastUsedAt: ts("last_used_at"), revokedAt: ts("revoked_at"),
 }, (t) => [index("idx_service_accounts_org").on(t.organizationId)]);
+
+/* ───── enrichment waterfall and data quality (enterprise GTM brief, milestone M5) ───── */
+/** Ordered provider list per organisation. Providers not listed here are appended after the listed ones, enabled, until an admin reorders them. */
+export const enrichmentWaterfall = pgTable("enrichment_waterfall_steps", {
+  organizationId: orgId(), providerId: text("provider_id").notNull(), position: integer("position").notNull(), enabled: boolean("enabled").notNull().default(true),
+  updatedBy: userRef("updated_by"), updatedAt: updatedAt(),
+}, (t) => [primaryKey({ columns: [t.organizationId, t.providerId] })]);
+
+/** One row per provider call in a waterfall run. The unique key makes a replayed run skip calls that already completed. */
+export const enrichmentAttempts = pgTable("enrichment_attempts", {
+  id: id(), organizationId: orgId(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  runKey: text("run_key").notNull(), providerId: text("provider_id").notNull(), stage: text("stage").notNull(), status: text("status").notNull(),
+  recordsReturned: integer("records_returned").notNull().default(0), recordsAccepted: integer("records_accepted").notNull().default(0),
+  costMicroUsd: integer("cost_micro_usd").notNull().default(0), latencyMs: integer("latency_ms").notNull().default(0), errorCode: text("error_code"),
+  startedAt: ts("started_at").notNull().defaultNow(), requestedBy: userRef("requested_by"),
+}, (t) => [
+  uniqueIndex("uq_enrichment_attempt").on(t.organizationId, t.accountId, t.runKey, t.providerId, t.stage),
+  index("idx_enrichment_attempts_org").on(t.organizationId, t.startedAt),
+]);

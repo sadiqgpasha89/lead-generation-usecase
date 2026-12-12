@@ -29,7 +29,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M2 Intent topics: service, API (`/api/v1/intent/*`, `/api/v1/accounts/:id/intent`), page (`/app/intent`), tests
 - [x] M3 MCP read-only server: 9 tools, hashed service-account keys, per-call audit (see `AI_AND_MCP.md`); OAuth and write tools deferred
 - [x] M4 Search upgrade: nested AND/OR/NOT filters, signal/intent/audience conditions, people search with title synonyms, shareable URLs and saved views (see `docs/search.md`); export and facets deferred
-- [ ] M5 Enrichment waterfall and data-quality dashboard
+- [x] M5 Contact enrichment waterfall (ordered providers, budget, breaker, replay-safe attempts, conservative merge) and data-quality dashboard (see `docs/enrichment.md`); firmographic waterfall deferred
 - [ ] M6 Workflow builder on intent/signal triggers
 - [ ] M7 CRM connector (HubSpot or Salesforce, chosen with the customer) and Context Hub assistant
 - [ ] M8 SSO/SCIM, retention automation

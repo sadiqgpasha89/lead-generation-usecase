@@ -1,6 +1,6 @@
 import type { GenerateInput } from "@/modules/content/service";
 import {
-  beginStep, classifyStep, contactsStep, discoverStep, draftStep, evidenceStep, failStep, finishStep, handoffStep, scoreStep, signalsStep, synthesizeStep,
+  beginStep, classifyStep, contactsStep, discoverStep, draftStep, enrichStep, evidenceStep, failStep, finishStep, handoffStep, scoreStep, signalsStep, synthesizeStep,
 } from "./steps";
 
 /* Workflow definitions are orchestration only; all effects live in idempotent steps. Business state is in PostgreSQL. */
@@ -11,7 +11,7 @@ export async function researchAccountWorkflow(org: string, runId: string, accoun
   try {
     const evidence = await evidenceStep(org, accountId);
     const synthesis = await synthesizeStep(org, accountId, runId);
-    const contacts = await contactsStep(org, accountId);
+    const contacts = await contactsStep(org, accountId, runId);
     const signals = await signalsStep(org, accountId, runId);
     const score = await scoreStep(org, accountId);
     await finishStep(org, runId, { ...evidence, facts: synthesis.facts, unknowns: synthesis.unknowns, ...contacts, signalsCreated: signals.created, ...score });
@@ -62,6 +62,18 @@ export async function salesHandoffWorkflow(org: string, runId: string, replyId: 
   if (!(await beginStep(org, runId))) return;
   try {
     const result = await handoffStep(org, replyId, runId);
+    await finishStep(org, runId, result);
+  } catch (error) {
+    await failStep(org, runId, error instanceof Error ? error.message : "UNKNOWN");
+    throw error;
+  }
+}
+
+export async function enrichAccountWorkflow(org: string, runId: string, accountId: string) {
+  "use workflow";
+  if (!(await beginStep(org, runId))) return;
+  try {
+    const result = await enrichStep(org, accountId, runId);
     await finishStep(org, runId, result);
   } catch (error) {
     await failStep(org, runId, error instanceof Error ? error.message : "UNKNOWN");

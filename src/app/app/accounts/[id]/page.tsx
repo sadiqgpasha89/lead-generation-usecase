@@ -37,6 +37,7 @@ export default async function Account({ params }: { params: Promise<{ id: string
     <>
       <PageHeader title={a.legalName} crumbs={[["Accounts", "/app/accounts"]]} description={<span className="flex flex-wrap gap-2">{a.primaryDomain ?? "No domain"} <Status value={a.status} /> <Score score={d.latestScore?.totalScore ?? null} label={d.latestScore?.label} /></span>}>
         {can(ctx.role, "agent:run") && <ActionButton variant="primary" label="Run research" endpoint={`accounts/${id}/research`} success="Research started." />}
+        {can(ctx.role, "agent:run") && <ActionButton label="Enrich contacts" endpoint={`accounts/${id}/enrich`} success="Enrichment started." />}
         {write && <ApiForm trigger="Change status" endpoint={`accounts/${id}/status`} fields={[{ name: "status", label: "Status", type: "select", required: true, options: options(accountStatusEnum.enumValues), value: a.status }, { name: "reason", label: "Reason", required: true }]} />}
         {write && <ApiForm trigger="Add signal" endpoint="signals" extra={{ accountId: id }} fields={[
           { name: "signalType", label: "Type", type: "select", required: true, options: signalOptions }, { name: "title", label: "Title", required: true }, { name: "neutralSummary", label: "Neutral summary of the source", type: "textarea", required: true },

@@ -71,6 +71,13 @@
       "when": 1797058715419,
       "tag": "0009_mcp_service_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797074221697,
+      "tag": "0010_enrichment_waterfall",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ import { notFound } from "@/lib/errors";
 import { withRetry } from "@/lib/resilience";
 import { enforceEvidence, researchAgent, signalAgent } from "@/modules/agents/definitions";
 import { runAgent } from "@/modules/agents/runtime";
-import { upsertContact } from "@/modules/contacts/service";
+import { enrichAccountContacts } from "@/modules/enrichment/service";
 import { dataProvider } from "@/modules/integrations/demo-directory";
 import { scoreAccount } from "@/modules/scoring/service";
 import { ingestSignal, SIGNAL_TYPES } from "@/modules/signals/service";
@@ -86,20 +86,10 @@ export async function synthesizeAccount(organizationId: string, accountId: strin
   return { facts: output.facts.length, unknowns: output.unknowns };
 }
 
-/** Imports business contacts from the provider. Imported contacts are not outreach-eligible until a basis is reviewed. */
-export async function enrichContacts(organizationId: string, accountId: string): Promise<{ contacts: number }> {
-  const account = await loadAccount(organizationId, accountId);
-  if (!account.primaryDomain) return { contacts: 0 };
-  const provider = dataProvider();
-  const people = await withRetry(() => provider.contacts(account.primaryDomain!));
-  await withTenant(organizationId, async (tx) => {
-    for (const p of people) {
-      await upsertContact(tx, organizationId, accountId,
-        { fullName: p.fullName, businessEmail: p.businessEmail ?? undefined, jobTitle: p.jobTitle, seniority: p.seniority, countryCode: p.countryCode, verification: p.verification, confidence: p.confidence },
-        { provider: provider.name, externalRecordId: p.ref, usageNote: USAGE });
-    }
-  });
-  return { contacts: people.length };
+/** Runs the contact enrichment waterfall. Imported contacts are not outreach-eligible until a lawful basis is reviewed. */
+export async function enrichContacts(organizationId: string, accountId: string, runKey: string): Promise<{ contacts: number; usableContacts: number; spentUsd: number }> {
+  const result = await enrichAccountContacts(organizationId, accountId, { runKey });
+  return { contacts: result.contactsAccepted, usableContacts: result.usableContacts, spentUsd: result.spentUsd };
 }
 
 export async function detectSignals(organizationId: string, accountId: string, runId: string): Promise<{ created: number }> {
