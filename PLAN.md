@@ -18,7 +18,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 | Enrichment & data quality | Provider interfaces, dedupe | Partial | Provider waterfall with spend limits, quality dashboard, survivorship rules |
 | Workflows | Durable outreach/research workflows, approvals | Partial | No-code builder, triggers on intent/signal, dry-run |
 | AI assistant & agents | 5 bounded agents, RAG over knowledge base | Partial | Context-hub assistant with citations over accounts/signals/intent |
-| MCP server | None | **Not started** | Read tools first, scoped service-account auth, then staged write tools |
+| MCP server | None | **M3 done (read-only)** | OAuth for per-user login, contact tools, staged write tools |
 | Connector framework | CRM/email/LLM adapters | Partial | OAuth + field mapping, sync cursors, Salesforce/HubSpot |
 | Enterprise admin | Policies, audit, users | Partial | SSO, data residency, retention automation |
 
@@ -27,7 +27,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M0 Audit and baseline (this file)
 - [x] M1 Audiences: migration `0008`, service, API (`/api/v1/audiences/*`), pages (`/app/audiences`), tests
 - [x] M2 Intent topics: service, API (`/api/v1/intent/*`, `/api/v1/accounts/:id/intent`), page (`/app/intent`), tests
-- [ ] M3 MCP read-only server (service-account keys, scopes, per-call audit)
+- [x] M3 MCP read-only server: 9 tools, hashed service-account keys, per-call audit (see `AI_AND_MCP.md`); OAuth and write tools deferred
 - [ ] M4 Search upgrade (nested filters, intent filters on Accounts, people search)
 - [ ] M5 Enrichment waterfall and data-quality dashboard
 - [ ] M6 Workflow builder on intent/signal triggers

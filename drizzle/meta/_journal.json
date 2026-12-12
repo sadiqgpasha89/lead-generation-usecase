@@ -64,6 +64,13 @@
       "when": 1797058151413,
       "tag": "0008_enterprise_audiences_intent",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797058715419,
+      "tag": "0009_mcp_service_accounts",
+      "breakpoints": true
     }
   ]
 }

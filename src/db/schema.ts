@@ -676,3 +676,10 @@ export const intentObservations = pgTable("intent_observations", {
   index("idx_intent_obs_topic").on(t.organizationId, t.topicId, t.observedAt),
   index("idx_intent_obs_account").on(t.organizationId, t.accountId, t.topicId, t.observedAt),
 ]);
+
+/** Machine identities for the MCP server. Only a SHA-256 of the key is stored; the key is shown once at creation. */
+export const serviceAccounts = pgTable("service_accounts", {
+  id: id(), organizationId: orgId(), name: text("name").notNull(), keyPrefix: text("key_prefix").notNull(), keyHash: text("key_hash").notNull().unique(),
+  role: roleEnum("role").notNull().default("analyst"), createdBy: userRef("created_by"), createdAt: createdAt(),
+  expiresAt: ts("expires_at").notNull(), lastUsedAt: ts("last_used_at"), revokedAt: ts("revoked_at"),
+}, (t) => [index("idx_service_accounts_org").on(t.organizationId)]);

@@ -111,3 +111,19 @@ export async function reviewSignal(ctx: Ctx, id: string, input: z.infer<typeof r
     await audit(tx, ctx, { action: `signal.${input.decision}`, objectType: "signal", objectId: id, reason: input.reason });
   });
 }
+
+/** Signals for one account with their source evidence, newest first. Bounded. */
+export async function listAccountSignals(ctx: Ctx, accountId: string, limit = 25) {
+  authorize(ctx, "data:read");
+  return withTenant(ctx.organizationId, async (tx) => {
+    const org = ctx.organizationId;
+    const [account] = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.organizationId, org), eq(accounts.id, accountId)));
+    if (!account) throw notFound("Account");
+    const rows = await tx.select().from(signals).where(and(eq(signals.organizationId, org), eq(signals.accountId, accountId))).orderBy(desc(signals.detectedAt)).limit(Math.min(limit, 50));
+    const evidence = rows.length ? await tx.select().from(signalEvidence).where(and(eq(signalEvidence.organizationId, org), inArray(signalEvidence.signalId, rows.map((r) => r.id)))) : [];
+    return rows.map((s) => ({
+      id: s.id, type: s.signalType, title: s.title, summary: s.neutralSummary, status: s.status, eventDate: s.eventDate, detectedAt: s.detectedAt, expiresAt: s.expiresAt, confidence: s.confidence,
+      evidence: evidence.filter((e) => e.signalId === s.id).map((e) => ({ sourceType: e.sourceType, sourceName: e.sourceName, sourceUrl: e.sourceUrl, publishedAt: e.publishedAt, retrievedAt: e.retrievedAt, confidence: e.confidence })),
+    }));
+  });
+}
