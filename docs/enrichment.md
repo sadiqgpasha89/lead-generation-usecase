@@ -16,3 +16,12 @@ Contact enrichment tries the organisation's configured providers in order (`Sett
 
 ## Not included
 Company-level (firmographic) waterfall, per-field provenance beyond source rows, scheduled re-verification, and per-org budget settings (budget is a code default).
+
+## Spend limits and re-verification (M9)
+
+Settings, Enrichment. Changing limits needs `integration:manage`, a reason, and is audited.
+
+- **Limits:** per account run (default $1) and per day across all runs (default $20, resets 00:00 UTC). Spend is the sum of recorded attempt costs. Every run is capped by the smaller of its request, the per-run limit and what is left today, and is refused with `BUDGET_EXCEEDED` when nothing is left. A daily limit of 0 switches paid enrichment off.
+- **Re-verification:** contact emails whose last check is older than 180 days (or never checked) are re-checked with the verification provider. Invalid results downgrade the contact so it stops counting as usable; verified results refresh the date; inconclusive results change nothing. It never fetches new people.
+- **Scheduled** runs happen from the maintenance cron only when "Re-verify stale contacts automatically" is on (off by default), up to 50 contacts per run, oldest first, within the daily limit. "Re-verify now" runs the same logic manually. Spend is recorded as `reverification` attempts, one row per account per day.
+- A failing provider stops the run; the next scheduled run continues. Not verified against a live verification provider.

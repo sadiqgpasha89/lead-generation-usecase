@@ -174,7 +174,14 @@ export function getContactProviders(): ContactEnrichmentProvider[] {
   return list;
 }
 
+let customVerifier: ContactVerificationProvider | undefined;
+/** Test seam: replace the verification provider. */
+export const setVerificationProvider = (provider: ContactVerificationProvider | undefined): void => {
+  customVerifier = provider;
+};
+
 export function getVerificationProvider(): ContactVerificationProvider {
+  if (customVerifier) return customVerifier;
   if (env().DEMO_MODE) return demoProviders;
   throw new AppError("PROVIDER_UNAVAILABLE", "No licensed contact verification provider is configured.");
 }
