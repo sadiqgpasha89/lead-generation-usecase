@@ -11,7 +11,7 @@ import { definitionFields } from "./fields";
 
 export const metadata = { title: "Workflows" };
 const TONE = { active: "good", paused: "warn", draft: "neutral", archived: "neutral" } as const;
-const RUN_TONE = { succeeded: "good", pending: "info", failed: "warn", dead: "bad", rate_limited: "warn", cancelled: "neutral" } as const;
+const RUN_TONE = { succeeded: "good", pending: "info", awaiting_approval: "warn", failed: "warn", dead: "bad", rate_limited: "warn", cancelled: "neutral" } as const;
 
 export default async function WorkflowsPage() {
   const { ctx } = await pageSession();

@@ -9,7 +9,7 @@ import { allOrganizationIds, runMaintenance } from "@/modules/admin/service";
 import { reverifyStale } from "@/modules/enrichment/reverify";
 import { cleanTechnicalData, runRetention } from "@/modules/retention/service";
 import { processCampaign } from "@/modules/outreach/service";
-import { drainRuns } from "@/modules/workflows/service";
+import { drainRuns, expireWorkflowApprovals } from "@/modules/workflows/service";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,6 +26,7 @@ export async function GET(request: Request) {
       const active = await withTenant(org, (tx) => tx.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.organizationId, org), eq(campaigns.status, "active"))));
       let sent = 0;
       for (const c of active) sent += (await processCampaign(org, c.id)).sent;
+      await expireWorkflowApprovals(org);
       const workflows = await drainRuns(org);
       const retention = await runRetention(org, null, { dryRun: false });
       const reverified = await reverifyStale(org, null);

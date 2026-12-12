@@ -730,7 +730,9 @@ export type WorkflowAction =
   | { type: "create_task"; title: string; body?: string; assignTo: "account_owner" | "unassigned" | { userId: string } }
   | { type: "add_to_audience"; audienceId: string }
   | { type: "assign_owner"; userId: string }
-  | { type: "enrich_contacts" };
+  | { type: "enrich_contacts" }
+  /** Needs a human approval for every run before it executes. */
+  | { type: "change_status"; toStatus: "prospect" | "former_customer" | "excluded" | "archived" };
 export type WorkflowDefinition = { conditions: WorkflowConditions; actions: WorkflowAction[] };
 export type WorkflowEvent = { trigger: WorkflowTrigger; accountId: string; refId: string; summary: string; signalType?: string; confidence?: number; topicId?: string; score?: number; trend?: string; fromStatus?: string; toStatus?: string };
 export type WorkflowActionResult = { index: number; type: string; status: "done" | "skipped" | "failed"; detail: string };

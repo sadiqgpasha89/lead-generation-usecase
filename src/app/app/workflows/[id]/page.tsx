@@ -12,7 +12,7 @@ import { describeAction, dryRun, dryRunInput, getWorkflow, listAssignableUsers, 
 import { definitionFields } from "../fields";
 
 export const metadata = { title: "Workflow" };
-const RUN_TONE = { succeeded: "good", pending: "info", failed: "warn", dead: "bad", rate_limited: "warn", cancelled: "neutral" } as const;
+const RUN_TONE = { succeeded: "good", pending: "info", awaiting_approval: "warn", failed: "warn", dead: "bad", rate_limited: "warn", cancelled: "neutral" } as const;
 
 export default async function WorkflowPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const { id } = await params;

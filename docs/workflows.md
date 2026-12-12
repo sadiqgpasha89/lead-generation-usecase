@@ -31,3 +31,13 @@ Two triggers only (no score-threshold, data-quality or CRM triggers yet), no bra
 | `contact_coverage_gap` | An enrichment run finished with **no usable contact**, and every enabled provider answered (a provider error, open breaker or exhausted budget is not a finding). At most one event per account per day. | none |
 
 Shared conditions (fit score, country, industry) apply to every trigger. The fixed safety rule still applies: accounts that are customers, competitors, partners, excluded or archived are never acted on, so a rule watching a move *to* `customer` never runs. A coverage-gap workflow cannot include "enrich contacts", because enrichment is what raises the gap. Dry run supports both triggers.
+
+## Actions that need approval (M15)
+`change_status` (move an account to prospect, former customer, excluded or archived) never runs on its own. Customer, partner and competitor are not valid targets, because those are relationship facts people set.
+
+- When a run reaches the action it parks as **awaiting approval**, earlier actions in the run having already executed, and an approval request appears on the Approvals page.
+- The approval is bound to a hash of this run, action position, account and the account's **current status**. If the account changes before a decision, the request goes stale, the run is cancelled and a new request is made only if the rule fires again.
+- Decider needs `workflow:manage`. The person who last activated the workflow cannot approve its actions unless the organization allows self-approval. Rejecting or requesting changes cancels the run. Requests expire after 7 days (swept by the daily maintenance run, and checked at decision time).
+- Approving resumes the run. The workflow must still be active, and the account must still not be in a protected state, or the action is skipped/cancelled.
+- The change is audited (`workflow.approval_requested`, `workflow.action_approved|rejected`, `workflow.account_status_changed`). It deliberately does not raise `account_status_changed`, so workflows cannot trigger each other.
+- Still not offered: any action that sends to people, calls an outside URL or writes to the CRM.
