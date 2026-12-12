@@ -9,6 +9,7 @@ import { invalid } from "@/lib/errors";
 import { log } from "@/lib/logger";
 import { audit } from "@/modules/audit/service";
 import { revokeSessions } from "./accounts";
+import { assertPasswordAllowed } from "./policy";
 import { auth } from "./auth";
 
 export const forgotPasswordInput = z.object({ email: z.email().max(200).toLowerCase() });
@@ -52,6 +53,10 @@ export async function verifyResetToken(token: string): Promise<boolean> {
 export async function completePasswordReset(input: z.infer<typeof resetPasswordInput>): Promise<void> {
   const db = systemDb();
   const hash = sha256(input.token);
+  // Check the rules before the single-use link is consumed, so a rejected password does not burn it.
+  const [pending] = await db.select({ email: users.email }).from(passwordResetTokens).innerJoin(users, eq(users.id, passwordResetTokens.userId))
+    .where(and(eq(passwordResetTokens.tokenHash, hash), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, new Date())));
+  if (pending) await assertPasswordAllowed(input.password, pending.email);
   const [claimed] = await db.update(passwordResetTokens)
     .set({ usedAt: new Date() })
     .where(and(eq(passwordResetTokens.tokenHash, hash), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, new Date())))

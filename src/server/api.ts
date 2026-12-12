@@ -36,6 +36,7 @@ import * as assistant from "@/modules/assistant/service";
 import * as sso from "@/modules/identity/sso";
 import * as scim from "@/modules/identity/scim";
 import * as mfa from "@/modules/auth/mfa";
+import * as signInPolicy from "@/modules/auth/policy";
 import * as retention from "@/modules/retention/service";
 import * as workflowRules from "@/modules/workflows/service";
 import * as inbound from "@/modules/inbound/service";
@@ -307,6 +308,7 @@ body("assistant/ask-many", assistant.askManyInput, (ctx, d) => assistant.askMany
 
 /* data retention */
 get("retention", (ctx) => retention.getRetention(ctx));
+body("security/policy", signInPolicy.policyInput, async (ctx, d) => (await signInPolicy.setPolicy(ctx, d), done));
 body("mfa/policy", mfa.policyInput, async (ctx, d) => (await mfa.setMfaPolicy(ctx, d), done));
 body("users/:id/mfa-reset", mfa.resetInput, async (ctx, d, [id]) => (await mfa.resetMfa(ctx, id!, d), done));
 body("retention/policy", retention.policyInput, async (ctx, d) => (await retention.setPolicy(ctx, d), done));

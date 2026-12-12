@@ -71,6 +71,8 @@ export type OrgSettings = {
   senderVerified: boolean;
   postalFooter: string;
   replyRetentionDays: number;
+  /** Sign-in policy: absolute session length, idle timeout (0 = off) and minimum password length. */
+  security?: { sessionHours: number; idleMinutes: number; minPasswordLength: number };
   /** When true, members must have two-factor authentication enrolled before they can use the app. */
   requireMfa?: boolean;
   /** Spend limits for contact enrichment and verification. Absent means the defaults in enrichment/budget.ts. */

@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors";
 import type { Ctx, Role } from "@/modules/governance/permissions";
 import { auth } from "./auth";
 import { isEnrolled } from "./mfa";
+import { policyOf, touchSession } from "./policy";
 
 export const ORG_COOKIE = "kan_org";
 
@@ -34,6 +35,9 @@ export async function resolveSession(headers: Headers, requestId: string): Promi
   const wanted = /(?:^|;\s*)kan_org=([^;]+)/.exec(headers.get("cookie") ?? "")?.[1];
   const active = (wanted && isUuid(wanted) ? rows.find((r) => r.id === wanted) : undefined) ?? rows[0];
   if (!active) throw new AppError("FORBIDDEN", "You are not an active member of any organization.");
+  // Per-organization session limits. The session cookie itself is valid for the longest policy allows.
+  const ended = await touchSession({ createdAt: new Date(session.session.createdAt), lastActivityAt: new Date(session.session.updatedAt), token: session.session.token }, policyOf(active.settings));
+  if (ended) throw new AppError("UNAUTHENTICATED", ended === "idle" ? "You were signed out after a period of inactivity. Sign in again." : "Your session reached its time limit. Sign in again.");
   const enrolled = await isEnrolled(session.user.id);
   const required = Boolean(active.settings.requireMfa);
   return {
