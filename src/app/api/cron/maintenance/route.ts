@@ -7,6 +7,7 @@ import { AppError } from "@/lib/errors";
 import { errorResponse, json, newRequestId } from "@/lib/http";
 import { allOrganizationIds, runMaintenance } from "@/modules/admin/service";
 import { processCampaign } from "@/modules/outreach/service";
+import { drainRuns } from "@/modules/workflows/service";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,7 +24,8 @@ export async function GET(request: Request) {
       const active = await withTenant(org, (tx) => tx.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.organizationId, org), eq(campaigns.status, "active"))));
       let sent = 0;
       for (const c of active) sent += (await processCampaign(org, c.id)).sent;
-      summary.push({ ...result, sent });
+      const workflows = await drainRuns(org);
+      summary.push({ ...result, sent, workflowRunsProcessed: workflows.processed });
     }
     return json({ data: summary, meta: { requestId } }, 200, requestId);
   } catch (error) {

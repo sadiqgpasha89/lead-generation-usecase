@@ -752,3 +752,16 @@ export const workflowTasks = pgTable("workflow_tasks", {
   title: text("title").notNull(), body: text("body"), assigneeUserId: userRef("assignee_user_id"), status: text("status").notNull().default("open"),
   createdAt: createdAt(), completedAt: ts("completed_at"), completedBy: userRef("completed_by"),
 }, (t) => [uniqueIndex("uq_workflow_task_action").on(t.runId, t.actionIndex), index("idx_workflow_tasks_org").on(t.organizationId, t.status, t.createdAt)]);
+
+/* ───── CRM connector: HubSpot (enterprise GTM brief, milestone M7) ───── */
+/** One row per organisation and CRM. The credential itself lives in the environment; only a fingerprint is stored so two workspaces cannot share one portal. */
+export const crmConnections = pgTable("crm_connections", {
+  id: id(), organizationId: orgId(), provider: text("provider").notNull(), status: text("status").notNull().default("connected"),
+  credentialFingerprint: text("credential_fingerprint").notNull(), connectedBy: userRef("connected_by"), connectedAt: ts("connected_at").notNull().defaultNow(),
+  lastCheckedAt: ts("last_checked_at"), lastError: text("last_error"),
+}, (t) => [uniqueIndex("uq_crm_connection_org").on(t.organizationId, t.provider), uniqueIndex("uq_crm_connection_credential").on(t.provider, t.credentialFingerprint)]);
+
+export const crmObjectMappings = pgTable("crm_object_mappings", {
+  id: id(), organizationId: orgId(), provider: text("provider").notNull(), accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  externalId: text("external_id").notNull(), lastSyncedAt: ts("last_synced_at"), lastDirection: text("last_direction"), syncedHash: text("synced_hash"), createdAt: createdAt(),
+}, (t) => [uniqueIndex("uq_crm_mapping_account").on(t.organizationId, t.provider, t.accountId), uniqueIndex("uq_crm_mapping_external").on(t.organizationId, t.provider, t.externalId)]);

@@ -25,6 +25,7 @@ import * as audiences from "@/modules/audiences/service";
 import * as search from "@/modules/search/service";
 import { fieldCatalogue } from "@/modules/search/filter";
 import * as mcpKeys from "@/modules/mcp/keys";
+import * as crm from "@/modules/crm/service";
 import * as enrichment from "@/modules/enrichment/service";
 import * as intent from "@/modules/intent/service";
 import * as quality from "@/modules/quality/service";
@@ -244,6 +245,15 @@ body("enrichment/waterfall", enrichment.waterfallInput, (ctx, d) => enrichment.s
 get("enrichment/attempts", (ctx, { query }) => enrichment.listAttempts(ctx, enrichment.attemptsQuery.parse(query)));
 body("accounts/:id/enrich", empty, (ctx, _d, [id]) => jobs.requestEnrichment(ctx, id!), 202);
 get("data-quality", (ctx) => quality.getDataQuality(ctx));
+
+/* CRM (HubSpot) */
+get("crm/hubspot", (ctx) => crm.getConnection(ctx));
+body("crm/hubspot/connect", empty, (ctx) => crm.connectHubSpot(ctx));
+body("crm/hubspot/disconnect", empty, (ctx) => crm.disconnectHubSpot(ctx));
+body("crm/hubspot/preview", crm.syncInput, (ctx, d) => crm.previewSync(ctx, d));
+body("crm/hubspot/sync", crm.syncInput, (ctx, d) => crm.applySync(ctx, d));
+get("accounts/:id/crm", (ctx, { params }) => crm.getCrmContext(ctx, params[0]!));
+body("accounts/:id/crm/refresh", empty, (ctx, _d, [id]) => crm.refreshAccount(ctx, id!));
 
 /* workflow automation */
 get("workflows", (ctx) => workflowRules.listWorkflows(ctx));

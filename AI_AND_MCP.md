@@ -10,7 +10,7 @@ Endpoint `POST /api/mcp` — MCP Streamable HTTP, **stateless** (JSON responses,
 - OAuth 2.1 / per-user MCP login is **not** implemented; keys are the only mechanism. Treat that as the main gap before wide rollout.
 
 ## Tools (all read-only, `readOnlyHint: true`)
-`search_companies` (accepts the nested `filter` from `docs/search.md`), `get_company_profile`, `get_account_signals`, `search_intent_topics`, `get_topic_trends`, `get_account_intent`, `map_buying_group`, `search_audiences`, `get_audience_records`.
+`search_companies` (accepts the nested `filter` from `docs/search.md`), `get_company_profile`, `get_account_signals`, `get_crm_context` (live HubSpot context, read-only), `search_intent_topics`, `get_topic_trends`, `get_account_intent`, `map_buying_group`, `search_audiences`, `get_audience_records`.
 Each response is `{ retrievedAt, workspaceIsDemo, result }`; records include source names/URLs and timestamps. Free text in records is untrusted data and the server instructions say so.
 
 Not provided: contact search/profile (needs PII entitlement and suppression-aware output), ICP scoring of arbitrary input, market intelligence, and every write tool (`create_audience`, `propose_crm_sync`, …). No SQL, shell, browser or HTTP tool exists.

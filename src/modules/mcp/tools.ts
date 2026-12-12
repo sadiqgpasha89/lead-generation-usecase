@@ -6,6 +6,7 @@ import { getBuyingCommittee } from "@/modules/accounts/committee";
 import { getAudience, listAudiences, memberQuery } from "@/modules/audiences/service";
 import type { Ctx } from "@/modules/governance/permissions";
 import { getAccountIntent, listTopicAccounts, listTopics, topicAccountsQuery } from "@/modules/intent/service";
+import { getCrmContext } from "@/modules/crm/service";
 import { listAccountSignals } from "@/modules/signals/service";
 
 /**
@@ -45,6 +46,11 @@ export const TOOLS: McpTool[] = [
     description: "Buying signals for an account, each with its source evidence, review status and expiry. Pending signals are unreviewed.",
     input: { accountId: id, limit: z.number().int().min(1).max(50).default(25) },
     run: async (ctx, a) => ({ signals: await listAccountSignals(ctx, a.accountId, a.limit) }),
+  }),
+  tool({
+    name: "get_crm_context", title: "Get CRM context",
+    description: "Live, read-only HubSpot context for an account: whether a matching company exists, lifecycle stage, owner id, last modified and last contacted. Returns connected:false when HubSpot is not connected. Contacts, deals and notes are not exposed.",
+    input: { accountId: id }, run: (ctx, a) => getCrmContext(ctx, a.accountId),
   }),
   tool({
     name: "search_intent_topics", title: "List intent topics",

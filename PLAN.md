@@ -31,7 +31,8 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M4 Search upgrade: nested AND/OR/NOT filters, signal/intent/audience conditions, people search with title synonyms, shareable URLs and saved views (see `docs/search.md`); export and facets deferred
 - [x] M5 Contact enrichment waterfall (ordered providers, budget, breaker, replay-safe attempts, conservative merge) and data-quality dashboard (see `docs/enrichment.md`); firmographic waterfall deferred
 - [x] M6 Workflow automation on signal/intent triggers: versions, dry run, rollback, pause, rate limits, dead-letter and retry, internal actions only (see `docs/workflows.md`); more triggers and external actions deferred
-- [ ] M7 CRM connector (HubSpot or Salesforce, chosen with the customer) and Context Hub assistant
+- [x] M7a HubSpot company connector (preview-then-apply sync, owned-property policy, lifecycle protection, signed webhook, MCP `get_crm_context`; see `docs/hubspot.md`). Not yet run against a live portal.
+- [ ] M7b Context Hub conversational assistant
 - [ ] M8 SSO/SCIM, retention automation
 
 ## Production data policy
