@@ -39,6 +39,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M11 Workflow triggers for account status changes and contact coverage gaps (see `docs/workflows.md`)
 - [x] M12 Firmographic enrichment waterfall: fills only empty company fields, with provenance, budget and replay safety (see `docs/enrichment.md`)
 - [x] M13 Two-factor authentication (TOTP, backup codes), organization policy and administrator reset (see `docs/mfa.md`)
+- [x] M14 Free-text company search with deterministic relevance ranking (see `docs/search.md`)
 
 ## Production data policy
 
