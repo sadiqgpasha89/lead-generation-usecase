@@ -1,12 +1,13 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { alertEmailDeliveries, memberships, users } from "@/db/schema";
+import { alertEmailDeliveries, alertEmailPreferences, memberships, users } from "@/db/schema";
 import { systemDb } from "@/db/client";
 import { withTenant } from "@/db/tenant";
 import { mockEmail, setEmailProvider, type EmailProvider, type OutboundEmail } from "@/modules/integrations/email";
 import { setLegalHold } from "@/modules/retention/service";
-import { dispatchAlerts, getEmailAlerts, MAX_ATTEMPTS, setEmailAlerts } from "@/modules/security/alerts";
-import { expectCode, otherOrganization, seeded } from "../helpers";
+import { dispatchAlerts, getEmailAlerts, getMyEmailPreferences, MAX_ATTEMPTS, queueAlerts, setEmailAlerts, setMyEmailPreferences } from "@/modules/security/alerts";
+import { provisionUser } from "@/modules/auth/accounts";
+import { expectCode, otherOrganization, PASSWORD, seeded } from "../helpers";
 
 let org: Awaited<ReturnType<typeof seeded>>;
 beforeAll(async () => { org = await seeded(); });
@@ -98,7 +99,6 @@ describe("email alerts", () => {
     const { sent } = capture();
     await enable();
     await hold(true);
-    const { queueAlerts } = await import("@/modules/security/alerts");
     await queueAlerts(org.organizationId);
     await systemDb().update(memberships).set({ status: "suspended" }).where(eq(memberships.organizationId, org.organizationId));
     await dispatchAlerts(org.organizationId);
@@ -118,5 +118,48 @@ describe("email alerts", () => {
     await dispatchAlerts(other.organizationId);
     expect(sent).toEqual([]);
     await hold(false);
+  });
+});
+
+describe("personal preferences", () => {
+  const prefs = () => withTenant(org.organizationId, (tx) => tx.delete(alertEmailPreferences));
+
+  it("lets a member mute rules for themselves only, at queue time and at send time", async () => {
+    await reset(); await prefs();
+    const { sent } = capture();
+    const { userId: adminId } = await provisionUser({ email: `admin-${Math.random().toString(36).slice(2, 8)}@demo.example`, name: "Second Admin", password: PASSWORD });
+    await systemDb().insert(memberships).values({ organizationId: org.organizationId, userId: adminId, role: "admin" });
+    await enable();
+    const owner = await org.as("owner");
+    await setMyEmailPreferences(owner, { mutedRules: ["legal_hold"] });
+    expect(await getMyEmailPreferences(owner)).toEqual({ mutedRules: ["legal_hold"], receives: true });
+    await hold(true);
+    await dispatchAlerts(org.organizationId);
+    const [ownerRow] = await systemDb().select({ email: users.email }).from(users).where(eq(users.id, owner.userId));
+    expect(sent.length).toBeGreaterThan(0); // the other administrator still gets it
+    expect(sent.some((m) => m.to === ownerRow!.email)).toBe(false);
+    // muted after queueing: dropped at send time
+    await prefs(); await reset();
+    await hold(false); await hold(true);
+    await queueAlerts(org.organizationId);
+    await setMyEmailPreferences(owner, { mutedRules: ["legal_hold"] });
+    const before = sent.length;
+    await dispatchAlerts(org.organizationId);
+    expect(sent.slice(before).some((m) => m.to === ownerRow!.email)).toBe(false);
+    const dropped = await withTenant(org.organizationId, (tx) => tx.select().from(alertEmailDeliveries).where(eq(alertEmailDeliveries.userId, owner.userId)));
+    expect(dropped.some((d) => d.status === "dead" && d.lastError === "Muted by the recipient.")).toBe(true);
+    expect(dropped.some((d) => d.status === "sent")).toBe(false);
+    await hold(false); await prefs();
+  });
+
+  it("never adds mail, reports non-recipients and is isolated per organization", async () => {
+    await prefs();
+    await enable();
+    expect((await getMyEmailPreferences(await org.as("marketer"))).receives).toBe(false);
+    const other = await otherOrganization();
+    await setMyEmailPreferences(other, { mutedRules: ["legal_hold"] });
+    expect((await getMyEmailPreferences(await org.as("owner"))).mutedRules).toEqual([]);
+    expect((await getMyEmailPreferences(other)).receives).toBe(false); // that organization enabled nothing
+    await prefs();
   });
 });

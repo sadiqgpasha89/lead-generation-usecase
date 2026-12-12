@@ -48,6 +48,7 @@ Source brief: `enterprise_gtm_lead_generation_claude_build_prompt.md`. Decision:
 - [x] M20 Security events timeline: sign-in events plus security audit actions, filters, CSV export (see `docs/security-events.md`)
 - [x] M21 Security alert webhooks: signed, minimal, retried, rule-based (see `docs/security-alerts.md`)
 - [x] M22 Security alert emails to owners and administrators via the mock-by-default email adapter (see `docs/security-alerts.md`)
+- [x] M23 Personal alert email preferences: members mute rules for themselves (see `docs/security-alerts.md`)
 
 ## Production data policy
 

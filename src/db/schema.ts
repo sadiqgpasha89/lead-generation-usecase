@@ -853,3 +853,8 @@ export const alertEmailDeliveries = pgTable("alert_email_deliveries", {
   status: text("status").notNull().default("pending"), attempts: integer("attempts").notNull().default(0), nextAttemptAt: ts("next_attempt_at").notNull().defaultNow(),
   lastError: text("last_error"), createdAt: createdAt(), sentAt: ts("sent_at"),
 }, (t) => [uniqueIndex("uq_alert_email_delivery").on(t.userId, t.eventKey), index("idx_alert_email_due").on(t.organizationId, t.status, t.nextAttemptAt)]);
+/** A member's own choice of which security alert emails they do not want. Organization rules decide what is sent at all. */
+export const alertEmailPreferences = pgTable("alert_email_preferences", {
+  id: id(), organizationId: orgId(), userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  mutedRules: text("muted_rules").array().notNull().default(sql`'{}'::text[]`), updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("uq_alert_email_pref").on(t.organizationId, t.userId)]);

@@ -26,3 +26,7 @@ Owners and administrators can also be emailed when a selected rule fires (Settin
 - Messages hold the rule name, event name, UTC time and a link to the security events page. No reasons, member names or other free text.
 - Sending uses the existing email adapter: **mock by default**; a real provider only sends in production with `OUTBOUND_ENABLED`. The sender is `SYSTEM_EMAIL_FROM`; real providers refuse to send without it (mock falls back to a placeholder address).
 - Not verified against a real email provider; tests use in-memory providers only.
+
+### Personal preferences (M23)
+
+Each recipient can mute individual rules for themselves ("My email preferences" on the same page). The setting is per member and organization, audited as `alerts.email_preference_updated`, and only narrows what the organization already selected: it can never cause extra mail or turn on a rule. It is applied when the event is queued and checked again immediately before sending (a delivery muted in between is marked `dead` with "Muted by the recipient."). Webhooks are unaffected.
