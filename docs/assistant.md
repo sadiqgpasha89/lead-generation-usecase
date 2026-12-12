@@ -12,6 +12,15 @@ Account page, "Ask the context assistant" (requires `agent:run`). API: `POST /ap
 **Records:** each question is an agent run with provider, model, prompt version, tokens and cost, subject to the daily AI budget. The question text is not stored (only its length). Limited to 30 questions per user per hour.
 
 **Limits**
-- One account per question. No cross-account analysis (use Advanced Search and the MCP server for that).
+- The account page answers about one account. For several, see below.
 - With the offline (mock) provider no model interprets the question; it restates the recorded evidence and says so. A real answer needs `ANTHROPIC_API_KEY`; not verified against a live model here.
 - Buying-committee data and contacts are deliberately not included.
+
+## Several accounts (M17)
+Audience page, "Ask about this audience" (requires `agent:run`). API: `POST /api/v1/assistant/ask-many` with `{ question, audienceId }` or `{ question, accountIds: [2 to 8 ids] }`.
+
+- Same grounding as above (agent `A16-multi-account-assistant`, prompt `context-qa-multi-v1`). Evidence ids are namespaced per account (`a1:signal:…`) and every evidence line names its company, so a citation cannot be attributed to the wrong account.
+- At most 8 accounts. For an audience, the 8 with the highest fit score are used, and the answer reports "N of M accounts" so a cut is never silent.
+- To fit the model's 60-item evidence limit, each account contributes at most 7 items, in this order: profile, score, accepted signals, intent, CRM, recorded facts.
+- Access is checked per account with the same services as the single-account assistant, so an id from another organization fails the whole request. No contact data is used.
+- The offline generator restates evidence and does not compare accounts. Comparison quality depends on a real model and has not been checked here.

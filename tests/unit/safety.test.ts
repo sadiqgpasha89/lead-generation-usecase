@@ -93,6 +93,12 @@ describe("trust boundaries", () => {
     expect(normalizeDomain("https://www.Acme.example/about")).toBe("acme.example");
     expect(normalizeDomain("not a domain")).toBeNull();
   });
+  it("keeps UUIDs intact while still redacting phone-like numbers", () => {
+    const id = "8bb8001b-08d4-4aea-9216-92169624b148";
+    expect(redact({ runId: id, note: `call +91 98765 43210 about ${id}` })).toEqual({ runId: id, note: `call [number] about ${id}` });
+    expect(redact({ runId: "12345678-1234-1234-1234-123456789012" })).toEqual({ runId: "12345678-1234-1234-1234-123456789012" });
+  });
+
   it("redacts personal data and secrets from logs", () => {
     expect(JSON.stringify(redact({ note: "mail a@b.com key sk-ant-abcdefgh123", password: "x", body: "hi" }))).not.toMatch(/a@b\.com|abcdefgh|"x"|"hi"/);
   });

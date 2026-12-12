@@ -5,11 +5,11 @@ import { api } from "./client";
 
 type Citation = { id: string; kind: string; source: string; asOf: string | null; url?: string | null };
 type Statement = { text: string; status: "fact" | "inference" | "unknown"; citations: Citation[] };
-type Answer = { statements: Statement[]; droppedUngrounded: number; evidenceCount: number };
+type Answer = { statements: Statement[]; droppedUngrounded: number; evidenceCount: number; considered?: number; totalInAudience?: number };
 const LABEL = { fact: "Evidence", inference: "Inference", unknown: "Not known" } as const;
 
 /** Question box for one account. Every statement shows its label and the evidence it rests on. */
-export function AskAssistant({ accountId }: { accountId: string }) {
+export function AskAssistant({ accountId, audienceId }: { accountId?: string; audienceId?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -17,20 +17,21 @@ export function AskAssistant({ accountId }: { accountId: string }) {
     e.preventDefault();
     const question = String(new FormData(e.currentTarget).get("question") ?? "");
     setBusy(true); setError(""); setAnswer(null);
-    try { setAnswer(await api<Answer>("assistant/ask", { accountId, question })); }
+    try { setAnswer(audienceId ? await api<Answer>("assistant/ask-many", { audienceId, question }) : await api<Answer>("assistant/ask", { accountId, question })); }
     catch (err) { setError((err as { message?: string }).message ?? "The assistant could not answer."); }
     finally { setBusy(false); }
   }
   return (
     <div>
       <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
-        <label className="min-w-64 flex-1 text-sm font-medium">Ask about this account<input className="input mt-1" name="question" required minLength={3} maxLength={500} placeholder="What recent activity suggests interest in analytics?" /></label>
+        <label className="min-w-64 flex-1 text-sm font-medium">{audienceId ? "Ask about this audience" : "Ask about this account"}<input className="input mt-1" name="question" required minLength={3} maxLength={500} placeholder={audienceId ? "Which of these accounts shows the most recent hiring activity?" : "What recent activity suggests interest in analytics?"} /></label>
         <button className="btn btn-primary" disabled={busy}>{busy ? "Thinking…" : "Ask"}</button>
       </form>
-      <p className="mt-1 text-xs text-slate-600">Answers use only recorded evidence for this account: profile, score, accepted signals, intent and CRM context. No contact details are used.</p>
+      <p className="mt-1 text-xs text-slate-600">{audienceId ? "Considers the eight best-fitting accounts in the audience. " : ""}Answers use only recorded evidence for {audienceId ? "those accounts" : "this account"}: profile, score, accepted signals, intent and CRM context. No contact details are used.</p>
       {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
       {answer && (
         <div className="mt-3 space-y-2" aria-live="polite">
+          {answer.considered !== undefined && <p className="text-xs text-slate-600">Based on {answer.considered} of {answer.totalInAudience} accounts in this audience (highest fit score first).</p>}
           <ul className="space-y-2">
             {answer.statements.map((s, i) => (
               <li key={i} className="rounded-md border border-slate-200 p-2 text-sm">

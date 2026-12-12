@@ -303,6 +303,7 @@ body("enrichment/reverify", empty, (ctx) => reverify.reverifyStale(ctx.organizat
 
 /* context assistant */
 body("assistant/ask", assistant.askInput, (ctx, d) => assistant.ask(ctx, d));
+body("assistant/ask-many", assistant.askManyInput, (ctx, d) => assistant.askMany(ctx, d));
 
 /* data retention */
 get("retention", (ctx) => retention.getRetention(ctx));

@@ -5,13 +5,19 @@ type Level = "debug" | "info" | "warn" | "error";
 const ORDER: Record<Level | "silent", number> = { debug: 10, info: 20, warn: 30, error: 40, silent: 99 };
 const SENSITIVE = /pass|secret|token|api[-_]?key|authorization|cookie|body|email|phone|full[-_]?name|first[-_]?name|last[-_]?name/i;
 
+const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+const UUID_ONLY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function redact(value: unknown, depth = 0): unknown {
   if (depth > 4) return "[truncated]";
   if (typeof value === "string") {
     return value
       .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]")
       .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, "[key]")
-      .replace(/\+?\d[\d ()-]{8,}\d/g, (m) => (/^\d{4}-\d{2}-\d{2}/.test(m) ? m : "[number]"))
+      // UUIDs are identifiers, not phone numbers: a run of digits inside one must not be redacted, or audit references get corrupted.
+      .split(UUID)
+      .map((part) => (UUID_ONLY.test(part) ? part : part.replace(/\+?\d[\d ()-]{8,}\d/g, (m) => (/^\d{4}-\d{2}-\d{2}/.test(m) ? m : "[number]"))))
+      .join("")
       .slice(0, 500);
   }
   if (Array.isArray(value)) return value.slice(0, 20).map((v) => redact(v, depth + 1));
