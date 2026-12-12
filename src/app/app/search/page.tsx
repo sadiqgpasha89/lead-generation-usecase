@@ -20,13 +20,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
   const fields = fieldCatalogue(scope === "people" ? "contacts" : "accounts").filter((f) => !f.needsPii || can(ctx.role, "contact:read_pii"));
   const [topics, audiences] = await Promise.all([load(listTopics(ctx)), load(listAudiences(ctx))]);
   const page = Math.max(1, Number(p.page) || 1);
-  const result = scope === "companies" ? await load(searchCompanies(ctx, { filter, cursor: p.cursor, limit: 25 })) : null;
+  const result = scope === "companies" ? await load(searchCompanies(ctx, { filter, text: p.q, cursor: p.cursor, limit: 25 })) : null;
   const people = scope === "people" ? await load(searchPeople(ctx, { filter, page, limit: 25 })) : null;
   const facets = await load(scope === "people" ? peopleFacets(ctx, filter) : companyFacets(ctx, filter));
   const narrow = (field: string, value: string) => encodeFilter({ op: "and", children: [...(filter ? [filter] : []), { field, op: "eq", value }] });
   const canExport = can(ctx.role, "export:create");
   const canExportPeople = canExport && can(ctx.role, "contact:read_pii");
-  const keep = { scope, ...(p.f ? { f: p.f } : {}) };
+  const keep = { scope, ...(p.f ? { f: p.f } : {}), ...(scope === "companies" && p.q ? { q: p.q } : {}) };
   const total = result?.total ?? people?.total;
   return (
     <>
@@ -35,6 +35,15 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
         <Link className={`btn btn-sm ${scope === "companies" ? "btn-primary" : ""}`} href="/app/search?scope=companies">Companies</Link>
         <Link className={`btn btn-sm ${scope === "people" ? "btn-primary" : ""}`} href="/app/search?scope=people">People</Link>
       </nav>
+      {scope === "companies" && (
+        <form method="get" action="/app/search" role="search" className="mb-3 flex items-end gap-2">
+          <input type="hidden" name="scope" value="companies" />
+          {p.f && <input type="hidden" name="f" value={p.f} />}
+          <label className="text-sm font-medium">Search by name, domain, industry or technology<input className="input mt-1 w-80" type="search" name="q" defaultValue={p.q ?? ""} maxLength={100} /></label>
+          <button className="btn btn-sm">Search</button>
+          {p.q && <Link className="btn btn-sm" href={`/app/search?${new URLSearchParams(p.f ? { scope, f: p.f } : { scope })}`}>Clear text</Link>}
+        </form>
+      )}
       <FilterBuilder key={`${scope}:${p.f ?? ""}`} scope={scope} fields={fields} topics={topics.map((t) => [t.id, t.name])} audiences={audiences.map((a) => [a.id, a.name])} initial={filter} />
       <SavedViews ctx={ctx} page={scope === "people" ? "search_people" : "search_companies"} path="/app/search" params={keep} />
       {facets.some((f) => f.values.length > 0) && (
