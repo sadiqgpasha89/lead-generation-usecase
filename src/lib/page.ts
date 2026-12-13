@@ -3,11 +3,14 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { isUuid } from "@/db/tenant";
 import { resolveSession } from "@/modules/auth/context";
+import { configurationProblems } from "./env";
 import { AppError } from "./errors";
 import { newRequestId } from "./http";
 
 /** Session for a Server Component render. Authorization still happens inside each service call. */
 export const pageSession = cache(async () => {
+  // An unconfigured deployment cannot authenticate anyone: send visitors to sign-in, which explains what is missing.
+  if (configurationProblems().length) redirect("/login");
   try {
     const h = new Headers(await headers());
     const session = await resolveSession(h, newRequestId());
