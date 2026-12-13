@@ -49,6 +49,9 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   const raw = { ...source };
   if (raw.VERCEL_ENV === "production") raw.APP_ENV = "production";
   else if (raw.VERCEL_ENV === "preview") raw.APP_ENV = "preview";
+  // Each preview deployment has its own address. Unless APP_URL is set explicitly, use this deployment's own https host
+  // (Vercel supplies it, it is not user input) so sign-in, invitation links and origin checks match the page being used.
+  if (raw.VERCEL_ENV === "preview" && !raw.APP_URL && /^[a-z0-9.-]+$/i.test(raw.VERCEL_URL ?? "")) raw.APP_URL = `https://${raw.VERCEL_URL}`;
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     throw new Error(`Invalid environment: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`);

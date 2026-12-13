@@ -114,6 +114,14 @@ describe("trust boundaries", () => {
     expect(configurationProblems({ APP_ENV: "production" })).toEqual(["AUTH_SECRET", "SIGNING_SECRET", "WEBHOOK_SECRET", "DATABASE_URL"]);
     expect(configurationProblems({ APP_ENV: "test" })).toEqual([]);
   });
+  it("uses the preview deployment's own address unless APP_URL is set", () => {
+    const s = "x".repeat(32);
+    const base = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://db", AUTH_SECRET: s, SIGNING_SECRET: s, WEBHOOK_SECRET: s };
+    expect(parseEnv({ ...base, VERCEL_URL: "kan-abc-team.vercel.app" }).APP_URL).toBe("https://kan-abc-team.vercel.app");
+    expect(parseEnv({ ...base, VERCEL_URL: "kan-abc-team.vercel.app", APP_URL: "https://demo.example.com" }).APP_URL).toBe("https://demo.example.com");
+    expect(parseEnv({ ...base, VERCEL_URL: "evil.com/x" }).APP_URL).toBe("http://localhost:3000");
+    expect(parseEnv({ ...base, VERCEL_ENV: "production", VERCEL_URL: "kan-abc-team.vercel.app" }).APP_URL).toBe("http://localhost:3000");
+  });
   it("limits privileged permissions", () => {
     for (const p of PERMISSIONS) if (!["data:read", "analytics:read", "audit:read", "agent:read"].includes(p)) expect(can("auditor", p), p).toBe(false);
     expect(can("marketer", "campaign:approve")).toBe(false);
