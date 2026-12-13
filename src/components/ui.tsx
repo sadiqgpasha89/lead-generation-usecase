@@ -10,15 +10,15 @@ export const percent = (n: number | null | undefined): string => (n === null || 
 
 export function PageHeader({ title, description, crumbs, children }: { title: string; description?: ReactNode; crumbs?: [string, string][]; children?: ReactNode }) {
   return (
-    <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
         {crumbs && (
-          <nav aria-label="Breadcrumb" className="mb-1 text-xs text-slate-600">
-            {crumbs.map(([label, href]) => (<span key={href}><Link className="hover:underline" href={href}>{label}</Link> / </span>))}
+          <nav aria-label="Breadcrumb" className="mb-1.5 text-xs font-medium text-slate-500">
+            {crumbs.map(([label, href]) => (<span key={href}><Link className="hover:text-indigo-700 hover:underline" href={href}>{label}</Link> <span aria-hidden="true" className="mx-1 text-slate-300">/</span> </span>))}
           </nav>
         )}
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 max-w-3xl text-sm text-slate-600">{description}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-950">{title}</h1>
+        {description && <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-600">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </header>
@@ -30,7 +30,7 @@ export function Card({ title, actions, children, className = "" }: { title?: str
     <section className={`card ${className}`}>
       {(title || actions) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {title && <h2 className="text-sm font-semibold">{title}</h2>}
+          {title && <h2 className="text-[15px] font-semibold tracking-tight text-slate-900">{title}</h2>}
           {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
         </div>
       )}
@@ -42,7 +42,7 @@ export function Card({ title, actions, children, className = "" }: { title?: str
 const TONES = { neutral: "bg-slate-100 text-slate-800 border-slate-300", good: "bg-emerald-50 text-emerald-800 border-emerald-300", warn: "bg-amber-50 text-amber-900 border-amber-300", bad: "bg-red-50 text-red-800 border-red-300", info: "bg-indigo-50 text-indigo-800 border-indigo-300" };
 export type Tone = keyof typeof TONES;
 export const Badge = ({ children, tone = "neutral", title }: { children: ReactNode; tone?: Tone; title?: string }) => (
-  <span title={title} className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${TONES[tone]}`}>{children}</span>
+  <span title={title} className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium leading-5 ${TONES[tone]}`}>{children}</span>
 );
 
 const STATUS_TONE: Record<string, Tone> = {
@@ -69,8 +69,11 @@ export function Freshness({ at }: { at: Date | null }) {
 }
 
 export const Empty = ({ title = "No data yet", children }: { title?: string; children?: ReactNode }) => (
-  <div className="rounded-md border border-dashed border-slate-300 p-6 text-center">
-    <p className="font-medium text-slate-700">{title}</p>
+  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-6 py-10 text-center">
+    <span aria-hidden="true" className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-full bg-white text-slate-400 shadow-card ring-1 ring-slate-200">
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"><path d="M3 13h5l1.5 3h5L16 13h5" /><path d="M5 5h14l2 8v6H3v-6z" /></svg>
+    </span>
+    <p className="font-medium text-slate-800">{title}</p>
     {children && <div className="mt-1 text-sm text-slate-600">{children}</div>}
   </div>
 );
@@ -89,10 +92,11 @@ export function Table({ head, rows, empty, caption }: { head: string[]; rows: Re
 }
 
 export const Metric = ({ label, value, hint, href }: { label: string; value: ReactNode; hint?: string; href?: string }) => (
-  <div className="card">
-    <p className="text-xs font-medium uppercase tracking-wide text-slate-600">{href ? <Link className="hover:underline" href={href}>{label}</Link> : label}</p>
-    <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-    {hint && <p className="mt-1 text-xs text-slate-600">{hint}</p>}
+  <div className="card relative overflow-hidden transition-shadow hover:shadow-lift">
+    <span aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-indigo-500 via-sky-500 to-transparent opacity-70" />
+    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{href ? <Link className="hover:text-indigo-700 hover:underline" href={href}>{label}</Link> : label}</p>
+    <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-950 tabular-nums">{value}</p>
+    {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
   </div>
 );
 
@@ -104,7 +108,7 @@ export function Bars({ items, caption }: { items: [string, number][]; caption: s
       {items.map(([label, value]) => (
         <li key={label} className="grid grid-cols-[minmax(7rem,11rem)_1fr_3rem] items-center gap-2 text-sm">
           <span className="truncate">{human(label)}</span>
-          <span className="h-3 rounded bg-slate-100" aria-hidden="true"><span className="block h-3 rounded bg-indigo-600" style={{ width: `${(value / max) * 100}%` }} /></span>
+          <span className="h-2.5 rounded-full bg-slate-100" aria-hidden="true"><span className="block h-2.5 rounded-full bg-gradient-to-r from-indigo-600 to-sky-500" style={{ width: `${Math.max(value > 0 ? 2 : 0, (value / max) * 100)}%` }} /></span>
           <span className="text-right tabular-nums">{value}</span>
         </li>
       ))}
@@ -134,7 +138,7 @@ export const Pager = ({ base, params, page, hasMore }: { base: string; params: R
 
 export function Filters({ action, children }: { action: string; children: ReactNode }) {
   return (
-    <form action={action} method="get" className="card mb-4 flex flex-wrap items-end gap-3" aria-label="Filters">
+    <form action={action} method="get" className="card mb-5 flex flex-wrap items-end gap-3 !p-4" aria-label="Filters">
       {children}
       <button className="btn btn-primary" type="submit">Apply</button>
       <Link className="btn" href={action}>Clear</Link>
@@ -144,7 +148,7 @@ export function Filters({ action, children }: { action: string; children: ReactN
 
 export function Select({ name, label, value, options, any = "Any" }: { name: string; label: string; value?: string; options: [string, string][]; any?: string | null }) {
   return (
-    <label className="text-xs font-medium text-slate-700">{label}
+    <label className="text-xs font-semibold text-slate-700">{label}
       <select name={name} defaultValue={value ?? ""} className="input mt-1 min-w-36">
         {any !== null && <option value="">{any}</option>}
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -154,7 +158,7 @@ export function Select({ name, label, value, options, any = "Any" }: { name: str
 }
 export function TextFilter({ name, label, value, type = "text" }: { name: string; label: string; value?: string; type?: string }) {
   return (
-    <label className="text-xs font-medium text-slate-700">{label}
+    <label className="text-xs font-semibold text-slate-700">{label}
       <input name={name} type={type} defaultValue={value ?? ""} className="input mt-1" />
     </label>
   );

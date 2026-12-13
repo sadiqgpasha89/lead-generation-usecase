@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv, toCsv } from "@/lib/csv";
 import { hashObject } from "@/lib/crypto";
-import { parseEnv } from "@/lib/env";
+import { configurationProblems, parseEnv } from "@/lib/env";
 import { redact } from "@/lib/logger";
 import { CircuitBreaker, PermanentError, withRetry } from "@/lib/resilience";
 import { normalizeDomain, normalizeName } from "@/modules/accounts/normalize";
@@ -107,6 +107,12 @@ describe("trust boundaries", () => {
     const s = "x".repeat(32);
     expect(parseEnv({ VERCEL_ENV: "production", DEMO_MODE: "true", DATABASE_URL: "postgres://db", AUTH_SECRET: s, SIGNING_SECRET: s, WEBHOOK_SECRET: s }).DEMO_MODE).toBe(false);
     expect(() => parseEnv({ APP_ENV: "production" })).toThrow(/AUTH_SECRET.*DATABASE_URL/);
+    const showcase = parseEnv({ VERCEL_ENV: "production", DEMO_MODE: "true", DEMO_DEPLOYMENT: "true", EMAIL_PROVIDER: "resend", OUTBOUND_ENABLED: "true", DATABASE_URL: "postgres://db", AUTH_SECRET: s, SIGNING_SECRET: s, WEBHOOK_SECRET: s });
+    expect(showcase.DEMO_MODE).toBe(true);
+    expect(showcase.EMAIL_PROVIDER).toBe("mock");
+    expect(showcase.OUTBOUND_ENABLED).toBe(false);
+    expect(configurationProblems({ APP_ENV: "production" })).toEqual(["AUTH_SECRET", "SIGNING_SECRET", "WEBHOOK_SECRET", "DATABASE_URL"]);
+    expect(configurationProblems({ APP_ENV: "test" })).toEqual([]);
   });
   it("limits privileged permissions", () => {
     for (const p of PERMISSIONS) if (!["data:read", "analytics:read", "audit:read", "agent:read"].includes(p)) expect(can("auditor", p), p).toBe(false);

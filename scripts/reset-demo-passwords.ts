@@ -8,7 +8,7 @@ const { auth } = await import("@/modules/auth/auth");
 const { demoEmail } = await import("@/modules/admin/demo-seed");
 
 const e = env();
-if (!e.DEMO_MODE || e.APP_ENV === "production") { console.error("Demo password reset needs DEMO_MODE=true and is never allowed in production."); process.exit(1); }
+if (!e.DEMO_MODE || (e.APP_ENV === "production" && !e.DEMO_DEPLOYMENT)) { console.error("Demo password reset needs DEMO_MODE=true, and in production also DEMO_DEPLOYMENT=true."); process.exit(1); }
 const password = process.env.DEMO_PASSWORD;
 if (!password || password.length < 12) { console.error("Set DEMO_PASSWORD (12+ characters)."); process.exit(1); }
 const db = systemDb();

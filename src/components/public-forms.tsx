@@ -62,16 +62,18 @@ export function LoginForm({ demoAccounts, notice }: { demoAccounts: [string, str
   );
   return (
     <form onSubmit={submit} method="post" className="space-y-3">
-      <label className="block text-sm font-medium">Email<input className="input mt-1" type="email" name="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-      <label className="block text-sm font-medium">Password<input className="input mt-1" type="password" name="password" required autoComplete="current-password" /></label>
-      {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-      <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-      <button type="button" className="btn w-full" disabled={busy || !email} onClick={sso}>Sign in with single sign-on</button>
-      <p className="text-right text-xs"><a className="link" href="/forgot-password">Forgot password?</a></p>
+      <label className="block text-sm font-medium text-slate-800">Work email<input className="input mt-1.5" type="email" name="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <label className="block text-sm font-medium text-slate-800">Password<input className="input mt-1.5" type="password" name="password" required autoComplete="current-password" /></label>
+      <p className="-mt-1 text-right text-xs"><a className="link" href="/forgot-password">Forgot password?</a></p>
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p>}
+      <button className="btn btn-primary w-full py-2.5" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+      <div className="flex items-center gap-3 text-xs text-slate-500" aria-hidden="true"><span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" /></div>
+      <button type="button" className="btn w-full py-2.5" disabled={busy || !email} onClick={sso}>Sign in with single sign-on</button>
       {demoAccounts.length > 0 && (
-        <div className="border-t border-slate-200 pt-3">
-          <p className="mb-2 text-xs text-slate-600">Demo accounts (fills the email; the password is in your local <code>.env.local</code>)</p>
-          <div className="flex flex-wrap gap-1.5">{demoAccounts.map(([address, label]) => <button key={address} type="button" className="btn btn-sm" onClick={() => setEmail(address)}>{label}</button>)}</div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <p className="text-xs font-semibold text-slate-800">Try a demo role</p>
+          <p className="mb-3 mt-0.5 text-xs text-slate-600">Fills the email. The password is the <code>DEMO_PASSWORD</code> set for this environment.</p>
+          <div className="flex flex-wrap gap-1.5">{demoAccounts.map(([address, label]) => <button key={address} type="button" aria-pressed={email === address} className={`btn btn-sm ${email === address ? "border-indigo-500 bg-indigo-50 text-indigo-800" : ""}`} onClick={() => setEmail(address)}>{label}</button>)}</div>
         </div>
       )}
     </form>

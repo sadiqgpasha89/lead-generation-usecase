@@ -29,13 +29,25 @@ export function redact(value: unknown, depth = 0): unknown {
   return value;
 }
 
+/** Logging must work even when configuration is invalid, so it is the one place that tolerates a failing env(). */
+function settings(): { level: Level | "silent"; appEnv: string } {
+  try {
+    const e = env();
+    return { level: e.LOG_LEVEL, appEnv: e.APP_ENV };
+  } catch {
+    const level = process.env.LOG_LEVEL;
+    return { level: level && level in ORDER ? (level as Level | "silent") : "info", appEnv: process.env.VERCEL_ENV ?? process.env.APP_ENV ?? "unknown" };
+  }
+}
+
 function write(level: Level, message: string, fields: Record<string, unknown> = {}): void {
-  if (ORDER[level] < ORDER[env().LOG_LEVEL]) return;
+  const config = settings();
+  if (ORDER[level] < ORDER[config.level]) return;
   const correlationId = currentCorrelationId();
   const line = JSON.stringify({
     ts: new Date().toISOString(),
     level,
-    env: env().APP_ENV,
+    env: config.appEnv,
     ...(correlationId ? { correlationId } : {}),
     message,
     ...(redact(fields) as Record<string, unknown>),
