@@ -57,21 +57,16 @@ the app. Alerting and tracing export are **not** configured.
 
 `vercel.json` runs `scripts/vercel-build.sh`. For **preview** builds it applies migrations and, when `DEMO_MODE=true`, seeds the labelled fictional demo workspace (idempotent) before `next build`. Production builds never migrate or seed: run `npm run db:migrate` deliberately. Preview needs `DATABASE_URL`, `AUTH_SECRET`, `SIGNING_SECRET`, `WEBHOOK_SECRET`, `CRON_SECRET`, `DEMO_PASSWORD` (12+ characters) and the mock-mode variables. Preview deployments sit behind Vercel Deployment Protection, so testers must be signed in to Vercel with access to the team.
 
-## Public demo showcase on the production URL
+## Public demo on the production URL
 
-To make the project's production URL a public, read-only-style showcase with the fictional demo workspace (for example for marketing), use a **dedicated showcase database**, never a real customer database. In Vercel → Project → Settings → Environment Variables, scope **Production**:
+`PUBLIC_DEMO_ON_VERCEL_PRODUCTION` in `src/lib/env.ts` is `true`, so a **Vercel production** deployment runs as a public demo of the fictional workspace. Only `DATABASE_URL` is required. Use a database that holds nothing but the demo; every production build migrates it, seeds it (idempotent) and sets the demo logins' password.
 
-| Variable | Value |
-|---|---|
-| `DATABASE_URL` | A dedicated showcase Postgres database (for example a separate Neon branch) |
-| `AUTH_SECRET`, `SIGNING_SECRET`, `WEBHOOK_SECRET` | 32+ random characters each (`openssl rand -base64 32`) |
-| `APP_URL` | The production URL, e.g. `https://kan-growth-engine.vercel.app` |
-| `DEMO_MODE` | `true` |
-| `DEMO_DEPLOYMENT` | `true` |
-| `DEMO_PASSWORD` | 12+ characters; share it with the people you give the demo to |
+- **Secrets:** if `AUTH_SECRET`, `SIGNING_SECRET` or `WEBHOOK_SECRET` are not set, each is derived with HMAC-SHA256 from `DATABASE_URL`, which is itself server-only. So every instance agrees without a secret in source control. Setting real values overrides the derivation; rotating the database password rotates the derived keys and signs everyone out.
+- **Sign-in:** visitors choose a role on `/login` (one-click demo sign-in, `POST /api/demo/sign-in`, rate-limited). The demo password is `DEMO_PASSWORD` when set, otherwise also derived from `DATABASE_URL`.
+- **Safety:** email is forced to the simulated adapter and `OUTBOUND_ENABLED=false`. Visitors cannot change users, settings, integrations, CRM, SSO/SCIM, security, MFA, service accounts, privacy, retention, enrichment configuration or the outbound kill switch (`src/modules/auth/public-demo.ts`). Two-factor enrolment is refused so nobody can lock the shared logins. Other changes to the fictional data are allowed and persist until the database is reseeded.
+- **APP_URL** defaults to `https://$VERCEL_PROJECT_PRODUCTION_URL` on Vercel.
+- **Turning it off** before production holds real data: set `DEMO_DEPLOYMENT=false` in Vercel (or the constant to `false`), set the three secrets, point `DATABASE_URL` at the real database and run migrations deliberately. Without the public demo, production never migrates or seeds and keeps demo mode off.
 
-Redeploy production. `scripts/vercel-build.sh` then migrates and seeds the showcase database (idempotent). The environment parser forces `EMAIL_PROVIDER=mock` and `OUTBOUND_ENABLED=false` whenever `DEMO_DEPLOYMENT=true`, so a showcase can never send real email. Without `DEMO_DEPLOYMENT=true`, production keeps demo mode off and never migrates or seeds.
+If required variables are missing, the sign-in page shows "This deployment is not configured yet" with the missing variable names (never values), workspace pages redirect to sign-in, and `/api/ready` returns `503 {"reason":"configuration_incomplete"}`.
 
-If required variables are missing, the sign-in page shows "This deployment is not configured yet" with the missing variable names (never values) and `/api/ready` returns `503 {"reason":"configuration_incomplete"}` instead of crashing. The public product page at `/` needs no configuration.
-
-**Setting the demo password on a preview:** set `DEMO_PASSWORD` (12+ characters) as a sensitive Preview variable, add `DEMO_RESET_PASSWORDS=true`, redeploy, then delete `DEMO_RESET_PASSWORDS`. The build re-applies the password to the fictional demo logins and ends their sessions. It refuses to run without `DEMO_MODE=true`, and in production unless `DEMO_DEPLOYMENT=true` (showcase only).
+**Setting the demo password on a preview:** set `DEMO_PASSWORD` (12+ characters) as a sensitive Preview variable, add `DEMO_RESET_PASSWORDS=true`, redeploy, then delete `DEMO_RESET_PASSWORDS`. The build re-applies the password to the fictional demo logins and ends their sessions. It refuses to run outside demo mode.

@@ -179,3 +179,38 @@ export function ResetPasswordForm({ token }: { token: string }) {
     </form>
   );
 }
+
+/** One-click entry to a fictional demo role. Only rendered on demo deployments. */
+export function DemoSignIn({ roles }: { roles: [string, string, string][] }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  async function enter(role: string) {
+    setBusy(role);
+    setError("");
+    try {
+      await api("/api/demo/sign-in", { role });
+      window.location.assign("/app/overview");
+    } catch (err) {
+      setError((err as { message?: string }).message ?? "The demo could not be opened. Try again.");
+      setBusy(null);
+    }
+  }
+  return (
+    <div>
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {roles.map(([role, label, hint]) => (
+          <li key={role}>
+            <button type="button" disabled={busy !== null} onClick={() => enter(role)} className="group flex w-full items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:border-indigo-400 hover:shadow-lift disabled:cursor-wait disabled:opacity-70">
+              <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-sky-500 text-xs font-semibold text-white">{label.split(" ").map((w) => w[0]?.toUpperCase()).join("").slice(0, 2)}</span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-slate-900 group-hover:text-indigo-700">{busy === role ? "Opening…" : label}</span>
+                <span className="block text-xs text-slate-600">{hint}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p>}
+    </div>
+  );
+}

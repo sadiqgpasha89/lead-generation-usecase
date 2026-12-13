@@ -1,16 +1,16 @@
 import { eq, inArray } from "drizzle-orm";
 
-/* Preview/local only: sets the credential password of the fictional demo users to DEMO_PASSWORD. */
-const { env } = await import("@/lib/env");
+/* Sets the credential password of the fictional demo users to DEMO_PASSWORD (or a public demo's derived password). */
+const { demoPassword, env } = await import("@/lib/env");
 const { closeDatabase, systemDb } = await import("@/db/client");
 const { authAccount, authSession, users } = await import("@/db/schema");
 const { auth } = await import("@/modules/auth/auth");
 const { demoEmail } = await import("@/modules/admin/demo-seed");
 
 const e = env();
-if (!e.DEMO_MODE || (e.APP_ENV === "production" && !e.DEMO_DEPLOYMENT)) { console.error("Demo password reset needs DEMO_MODE=true, and in production also DEMO_DEPLOYMENT=true."); process.exit(1); }
-const password = process.env.DEMO_PASSWORD;
-if (!password || password.length < 12) { console.error("Set DEMO_PASSWORD (12+ characters)."); process.exit(1); }
+if (!e.DEMO_MODE) { console.error("Demo password reset needs demo mode (in production: a public demo deployment)."); process.exit(1); }
+const password = demoPassword(e);
+if (!password) { console.error("Set DEMO_PASSWORD (12+ characters)."); process.exit(1); }
 const db = systemDb();
 const emails = (["owner", "marketing_manager", "marketer", "sales_manager", "sales_rep", "analyst", "auditor"] as const).map((r) => demoEmail(r));
 const rows = await db.select({ subject: users.authSubject }).from(users).where(inArray(users.email, emails));
