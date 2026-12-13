@@ -26,6 +26,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const pending = await pendingApprovalCount(ctx);
   const paused = organization.settings.outboundPaused;
   const appEnv = env().APP_ENV;
+  const publicDemo = env().PUBLIC_DEMO;
   const nav = (
     <nav aria-label="Main" className="space-y-5">
       {NAV.map(([group, items]) => {
@@ -57,7 +58,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <div className="border-t border-white/5 px-4 py-3 text-[11px] text-slate-500">Environment: <span className="font-medium text-slate-300">{appEnv}</span>{organization.settings.demo ? " · demo data" : ""}</div>
       </aside>
       <div className="min-w-0">
-        {organization.settings.demo && <p className="bg-amber-300 px-4 py-1 text-center text-xs font-semibold text-slate-900">DEMO DATA: every company, person, signal and result shown is fictional. Email is simulated.</p>}
+        {organization.settings.demo && <p className="bg-amber-300 px-4 py-1 text-center text-xs font-semibold text-slate-900">DEMO DATA: every company, person, signal and result shown is fictional. Email is simulated.{publicDemo ? " Security and integration settings are locked in this public demo." : ""}</p>}
         {paused && <p role="status" className="bg-red-700 px-4 py-1.5 text-center text-sm font-semibold text-white">Outbound paused: {organization.settings.outboundPauseReason ?? "kill switch active"}</p>}
         <div className="z-30 flex flex-wrap items-center gap-3 lg:sticky lg:top-0 border-b border-slate-200 bg-white/85 px-4 py-2.5 backdrop-blur supports-[backdrop-filter]:bg-white/75 lg:px-6">
           <MobileNav><div className="mb-4">{brand}</div>{nav}</MobileNav>
@@ -67,8 +68,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <input name="q" aria-label="Search accounts" placeholder="Search accounts by name or domain…" className="input pl-9" />
           </form>
           <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
-            {!paused && can(ctx.role, "outbound:pause") && <ActionButton small variant="danger" label="Pause outbound" endpoint="system/outbound/pause" reason confirm="Stops every queued and future send for this organization." />}
-            {paused && can(ctx.role, "outbound:resume") && <ActionButton small variant="primary" label="Resume outbound" endpoint="system/outbound/resume" reason confirm="Sending resumes for approved, active campaigns." />}
+            {!paused && !publicDemo && can(ctx.role, "outbound:pause") && <ActionButton small variant="danger" label="Pause outbound" endpoint="system/outbound/pause" reason confirm="Stops every queued and future send for this organization." />}
+            {paused && !publicDemo && can(ctx.role, "outbound:resume") && <ActionButton small variant="primary" label="Resume outbound" endpoint="system/outbound/resume" reason confirm="Sending resumes for approved, active campaigns." />}
             <Link href="/app/approvals" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-slate-700 hover:bg-slate-100">Approvals <Badge tone={pending ? "warn" : "neutral"}>{pending}</Badge></Link>
             <span className="hidden h-6 w-px bg-slate-200 sm:block" aria-hidden="true" />
             <span className="flex items-center gap-2">

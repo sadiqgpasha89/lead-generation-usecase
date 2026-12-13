@@ -58,6 +58,7 @@ import { listScoreOverrides, overrideAccountScore, overrideScoreInput, rescoreAl
 import * as signals from "@/modules/signals/service";
 import * as jobs from "@/workflows/jobs";
 import { startOutreach } from "@/workflows/launch";
+import { assertPublicDemoAllows } from "@/modules/auth/public-demo";
 
 type Method = "GET" | "POST";
 type Input = { request: Request; params: string[]; query: Record<string, string> };
@@ -378,6 +379,7 @@ export async function handleApi(request: Request, segments: string[]): Promise<R
       if (session.mfa.blocked) throw new AppError("FORBIDDEN", "Your organization requires two-factor authentication. Turn it on under Settings, Security, then continue.");
       const found = match(request.method, segments);
       if (!found) throw notFound("Endpoint");
+      assertPublicDemoAllows(request.method, segments);
       await rateLimit(`api:${session.ctx.userId}:${request.method === "GET" ? "read" : "write"}`, request.method === "GET" ? 240 : 90, 60);
       const query = Object.fromEntries([...new URL(request.url).searchParams].filter(([, v]) => v !== ""));
       const result = await found.route.handler(session.ctx, { request, params: found.params, query });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv, toCsv } from "@/lib/csv";
 import { hashObject } from "@/lib/crypto";
-import { configurationProblems, parseEnv } from "@/lib/env";
+import { configurationProblems, demoPassword, parseEnv } from "@/lib/env";
 import { redact } from "@/lib/logger";
 import { CircuitBreaker, PermanentError, withRetry } from "@/lib/resilience";
 import { normalizeDomain, normalizeName } from "@/modules/accounts/normalize";
@@ -105,7 +105,8 @@ describe("trust boundaries", () => {
   it("hashes independently of key order", () => expect(hashObject({ a: 1, b: [2] })).toBe(hashObject({ b: [2], a: 1 })));
   it("forces demo mode off in production and requires secrets", () => {
     const s = "x".repeat(32);
-    expect(parseEnv({ VERCEL_ENV: "production", DEMO_MODE: "true", DATABASE_URL: "postgres://db", AUTH_SECRET: s, SIGNING_SECRET: s, WEBHOOK_SECRET: s }).DEMO_MODE).toBe(false);
+    expect(parseEnv({ VERCEL_ENV: "production", DEMO_MODE: "true", DEMO_DEPLOYMENT: "false", DATABASE_URL: "postgres://db", AUTH_SECRET: s, SIGNING_SECRET: s, WEBHOOK_SECRET: s }).DEMO_MODE).toBe(false);
+    expect(parseEnv({ APP_ENV: "production", DEMO_MODE: "true", DATABASE_URL: "postgres://db", AUTH_SECRET: s, SIGNING_SECRET: s, WEBHOOK_SECRET: s }).DEMO_MODE).toBe(false);
     expect(() => parseEnv({ APP_ENV: "production" })).toThrow(/AUTH_SECRET.*DATABASE_URL/);
     const showcase = parseEnv({ VERCEL_ENV: "production", DEMO_MODE: "true", DEMO_DEPLOYMENT: "true", EMAIL_PROVIDER: "resend", OUTBOUND_ENABLED: "true", DATABASE_URL: "postgres://db", AUTH_SECRET: s, SIGNING_SECRET: s, WEBHOOK_SECRET: s });
     expect(showcase.DEMO_MODE).toBe(true);
@@ -113,6 +114,22 @@ describe("trust boundaries", () => {
     expect(showcase.OUTBOUND_ENABLED).toBe(false);
     expect(configurationProblems({ APP_ENV: "production" })).toEqual(["AUTH_SECRET", "SIGNING_SECRET", "WEBHOOK_SECRET", "DATABASE_URL"]);
     expect(configurationProblems({ APP_ENV: "test" })).toEqual([]);
+  });
+  it("runs an unconfigured Vercel production deployment as a locked-down public demo", () => {
+    const demo = parseEnv({ VERCEL_ENV: "production", VERCEL_PROJECT_PRODUCTION_URL: "demo.vercel.app", DATABASE_URL: "postgres://user:pw@db/demo", EMAIL_PROVIDER: "resend", OUTBOUND_ENABLED: "true" });
+    expect(demo).toMatchObject({ PUBLIC_DEMO: true, DEMO_MODE: true, EMAIL_PROVIDER: "mock", OUTBOUND_ENABLED: false, APP_URL: "https://demo.vercel.app" });
+    expect(demo.AUTH_SECRET.length).toBeGreaterThanOrEqual(32);
+    expect(new Set([demo.AUTH_SECRET, demo.SIGNING_SECRET, demo.WEBHOOK_SECRET]).size).toBe(3);
+    // stable across instances, different per database
+    expect(parseEnv({ VERCEL_ENV: "production", DATABASE_URL: "postgres://user:pw@db/demo" }).AUTH_SECRET).toBe(demo.AUTH_SECRET);
+    expect(parseEnv({ VERCEL_ENV: "production", DATABASE_URL: "postgres://user:pw@db/other" }).AUTH_SECRET).not.toBe(demo.AUTH_SECRET);
+    expect(demoPassword(demo, {})).toHaveLength(43);
+    expect(demoPassword(demo, { DEMO_PASSWORD: "a-configured-password" })).toBe("a-configured-password");
+    // without a database there is nothing to derive from, and opting out restores the normal production rules
+    expect(configurationProblems({ VERCEL_ENV: "production" })).toEqual(["AUTH_SECRET", "SIGNING_SECRET", "WEBHOOK_SECRET", "DATABASE_URL"]);
+    expect(configurationProblems({ VERCEL_ENV: "production", DATABASE_URL: "postgres://db", DEMO_DEPLOYMENT: "false" })).toEqual(["AUTH_SECRET", "SIGNING_SECRET", "WEBHOOK_SECRET"]);
+    const k = "k".repeat(32);
+    expect(demoPassword(parseEnv({ APP_ENV: "production", DATABASE_URL: "postgres://db", AUTH_SECRET: k, SIGNING_SECRET: k, WEBHOOK_SECRET: k }), {})).toBeUndefined();
   });
   it("limits privileged permissions", () => {
     for (const p of PERMISSIONS) if (!["data:read", "analytics:read", "audit:read", "agent:read"].includes(p)) expect(can("auditor", p), p).toBe(false);
