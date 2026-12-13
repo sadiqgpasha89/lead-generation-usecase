@@ -275,14 +275,21 @@ export function AutoRefresh({ active, seconds = 3 }: { active: boolean; seconds?
   return active ? <p role="status" className="mb-3 text-sm text-indigo-800">Background work in progress. This page updates automatically.</p> : null;
 }
 
-export function NavLink({ href, children }: { href: string; children: ReactNode }) {
+/** Sidebar link. `others` lets a parent route (e.g. /app/content) stay inactive while a more specific sibling matches. */
+export function NavLink({ href, children, icon, others = [] }: { href: string; children: ReactNode; icon?: ReactNode; others?: string[] }) {
   const path = usePathname();
-  const active = path === href || path.startsWith(`${href}/`);
-  return <Link href={href} aria-current={active ? "page" : undefined} className={`block rounded-md px-2.5 py-1.5 text-sm ${active ? "bg-indigo-600 font-medium text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"}`}>{children}</Link>;
+  const matches = (h: string) => path === h || path.startsWith(`${h}/`);
+  const active = matches(href) && !others.some((o) => o.length > href.length && o.startsWith(href) && matches(o));
+  return (
+    <Link href={href} aria-current={active ? "page" : undefined} className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${active ? "bg-white/10 font-medium text-white shadow-[inset_2px_0_0_#818cf8]" : "text-slate-400 hover:bg-white/5 hover:text-slate-100"}`}>
+      {icon && <span className={active ? "text-indigo-300" : "text-slate-500 group-hover:text-slate-300"}>{icon}</span>}
+      <span className="truncate">{children}</span>
+    </Link>
+  );
 }
 
 export function OrgSwitcher({ current, options }: { current: string; options: { id: string; name: string }[] }) {
-  if (options.length < 2) return <span className="text-sm font-semibold">{options[0]?.name}</span>;
+  if (options.length < 2) return <span className="truncate text-sm font-semibold text-slate-900">{options[0]?.name}</span>;
   return (
     <select aria-label="Organization" className="input w-auto" value={current} onChange={(e) => { document.cookie = `kan_org=${e.target.value}; Path=/; SameSite=Lax; Max-Age=31536000`; window.location.assign("/app/overview"); }}>
       {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -291,5 +298,21 @@ export function OrgSwitcher({ current, options }: { current: string; options: { 
 }
 
 export function SignOut() {
-  return <button type="button" className="btn btn-sm" onClick={async () => { await api("/api/auth/sign-out").catch(() => undefined); window.location.assign("/login"); }}>Sign out</button>;
+  return <button type="button" className="btn btn-sm btn-ghost" onClick={async () => { await api("/api/auth/sign-out").catch(() => undefined); window.location.assign("/login"); }}>Sign out</button>;
+}
+
+/** Mobile navigation drawer. Closes on route change and on Escape so the next page is not hidden behind it. */
+export function MobileNav({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (ref.current) ref.current.open = false; }, [path]);
+  return (
+    <details ref={ref} className="relative lg:hidden" onKeyDown={(e) => { if (e.key === "Escape" && ref.current) ref.current.open = false; }}>
+      <summary className="btn btn-sm cursor-pointer list-none" aria-label="Open navigation menu">
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        Menu
+      </summary>
+      <div className="absolute left-0 z-50 mt-2 max-h-[78vh] w-72 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-3 shadow-2xl">{children}</div>
+    </details>
+  );
 }

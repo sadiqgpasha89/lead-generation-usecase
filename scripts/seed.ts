@@ -9,7 +9,7 @@ const schema = await import("@/db/schema");
 
 const e = env();
 if (!e.DEMO_MODE) {
-  console.error("Seeding is disabled: DEMO_MODE must be true (it is always false in production).");
+  console.error("Seeding is disabled: DEMO_MODE must be true (production also needs DEMO_DEPLOYMENT=true).");
   process.exit(1);
 }
 const password = process.env.DEMO_PASSWORD;

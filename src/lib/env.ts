@@ -12,6 +12,8 @@ const schema = z.object({
   SIGNING_SECRET: optional,
   WEBHOOK_SECRET: optional,
   DEMO_MODE: bool.default(false),
+  /** Marks a whole deployment (even Vercel production) as a public, fictional-data showcase. Forces simulated email. */
+  DEMO_DEPLOYMENT: bool.default(false),
   LLM_PROVIDER: z.enum(["mock", "anthropic"]).default("mock"),
   ANTHROPIC_API_KEY: optional,
   LLM_MODEL: z.string().default("claude-opus-5-5"),
@@ -68,13 +70,27 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   if (v.CRON_SECRET && v.CRON_SECRET.length < 16) missing.push("CRON_SECRET");
   if (v.LLM_PROVIDER === "anthropic" && !v.ANTHROPIC_API_KEY) missing.push("ANTHROPIC_API_KEY");
   if (missing.length) throw new Error(`Missing or too-short environment variables: ${missing.join(", ")}`);
+  // Production never shows demo data unless the deployment is explicitly a showcase, and a showcase can never send real email.
+  const showcase = v.DEMO_DEPLOYMENT && v.DEMO_MODE;
   return {
     ...v,
     AUTH_SECRET,
     SIGNING_SECRET,
     WEBHOOK_SECRET,
-    DEMO_MODE: v.APP_ENV === "production" ? false : v.DEMO_MODE,
+    DEMO_MODE: v.APP_ENV === "production" ? showcase : v.DEMO_MODE,
+    ...(showcase ? { EMAIL_PROVIDER: "mock" as const, OUTBOUND_ENABLED: false } : {}),
   };
+}
+
+/** Names (never values) of variables a deployment still needs, or an empty list when configuration is valid. */
+export function configurationProblems(source: Record<string, string | undefined> = process.env): string[] {
+  try {
+    parseEnv(source);
+    return [];
+  } catch (error) {
+    const m = (error as Error).message.match(/: (.*)$/);
+    return m?.[1] ? m[1].split(", ").filter(Boolean) : ["configuration"];
+  }
 }
 
 let cached: Env | undefined;

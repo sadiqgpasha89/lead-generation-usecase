@@ -36,19 +36,21 @@ export default async function Pipeline({ searchParams }: { searchParams: SearchP
           />
         </Card>
       ) : (
-        <div className="flex gap-3 overflow-x-auto pb-2" tabIndex={0} role="region" aria-label="Pipeline board">
+        <div className="flex min-h-[60vh] gap-3 overflow-x-auto pb-3" tabIndex={0} role="region" aria-label="Pipeline board">
           {stages.map((stage) => {
             const items = rows.filter((r) => r.opportunity.stage === stage);
             return (
-              <Card key={stage} title={`${stage === "mql" || stage === "sql" ? stage.toUpperCase() : human(stage)} (${items.length})`} className="w-64 shrink-0">
+              <section key={stage} aria-label={`${human(stage)} stage`} className="flex w-60 shrink-0 flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-3">
+                <h2 className="mb-3 flex items-center justify-between px-1 text-xs font-semibold uppercase tracking-wider text-slate-600"><span>{stage === "mql" || stage === "sql" ? stage.toUpperCase() : human(stage)}</span><span className="rounded-full bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 tabular-nums">{items.length}</span></h2>
+                {!items.length && <p className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-xs text-slate-500">No opportunities</p>}
                 <ul className="space-y-2">{items.map((r) => (
-                  <li key={r.opportunity.id} className="rounded-md border border-slate-200 p-2 text-sm">
+                  <li key={r.opportunity.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm shadow-card transition hover:shadow-lift">
                     <Link className="link" href={`/app/sales/opportunities/${r.opportunity.id}`}>{r.accountName}</Link>
                     <p className="text-xs text-slate-600">{r.serviceName} · {r.contactName ?? "No contact"}</p>
                     <p className="mt-1 flex flex-wrap gap-1"><Badge>{r.owner ?? "Unassigned"}</Badge>{r.opportunity.estimatedValue !== null && <Badge tone="info">{r.opportunity.currency} {r.opportunity.estimatedValue.toLocaleString("en-IN")}</Badge>}</p>
                   </li>
                 ))}</ul>
-              </Card>
+              </section>
             );
           })}
         </div>

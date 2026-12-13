@@ -57,4 +57,21 @@ the app. Alerting and tracing export are **not** configured.
 
 `vercel.json` runs `scripts/vercel-build.sh`. For **preview** builds it applies migrations and, when `DEMO_MODE=true`, seeds the labelled fictional demo workspace (idempotent) before `next build`. Production builds never migrate or seed: run `npm run db:migrate` deliberately. Preview needs `DATABASE_URL`, `AUTH_SECRET`, `SIGNING_SECRET`, `WEBHOOK_SECRET`, `CRON_SECRET`, `DEMO_PASSWORD` (12+ characters) and the mock-mode variables. Preview deployments sit behind Vercel Deployment Protection, so testers must be signed in to Vercel with access to the team.
 
-**Setting the demo password on a preview:** set `DEMO_PASSWORD` (12+ characters) as a sensitive Preview variable, add `DEMO_RESET_PASSWORDS=true`, redeploy, then delete `DEMO_RESET_PASSWORDS`. The build re-applies the password to the fictional demo logins and ends their sessions. It refuses to run in production or without `DEMO_MODE=true`.
+## Public demo showcase on the production URL
+
+To make the project's production URL a public, read-only-style showcase with the fictional demo workspace (for example for marketing), use a **dedicated showcase database**, never a real customer database. In Vercel → Project → Settings → Environment Variables, scope **Production**:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | A dedicated showcase Postgres database (for example a separate Neon branch) |
+| `AUTH_SECRET`, `SIGNING_SECRET`, `WEBHOOK_SECRET` | 32+ random characters each (`openssl rand -base64 32`) |
+| `APP_URL` | The production URL, e.g. `https://kan-growth-engine.vercel.app` |
+| `DEMO_MODE` | `true` |
+| `DEMO_DEPLOYMENT` | `true` |
+| `DEMO_PASSWORD` | 12+ characters; share it with the people you give the demo to |
+
+Redeploy production. `scripts/vercel-build.sh` then migrates and seeds the showcase database (idempotent). The environment parser forces `EMAIL_PROVIDER=mock` and `OUTBOUND_ENABLED=false` whenever `DEMO_DEPLOYMENT=true`, so a showcase can never send real email. Without `DEMO_DEPLOYMENT=true`, production keeps demo mode off and never migrates or seeds.
+
+If required variables are missing, the sign-in page shows "This deployment is not configured yet" with the missing variable names (never values) and `/api/ready` returns `503 {"reason":"configuration_incomplete"}` instead of crashing. The public product page at `/` needs no configuration.
+
+**Setting the demo password on a preview:** set `DEMO_PASSWORD` (12+ characters) as a sensitive Preview variable, add `DEMO_RESET_PASSWORDS=true`, redeploy, then delete `DEMO_RESET_PASSWORDS`. The build re-applies the password to the fictional demo logins and ends their sessions. It refuses to run without `DEMO_MODE=true`, and in production unless `DEMO_DEPLOYMENT=true` (showcase only).
